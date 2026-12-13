@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { DramatisDb } from '../lib/db';
 import { canTranslate, type TranslatorConfig } from '../lib/translation';
 import { recordModelCall } from '../lib/turn-bookkeeping';
+import { TRIAL } from '../prompt/helpers';
 import { Translated } from './TranslatorPanel';
 
 type Line = { role: 'user' | 'assistant'; content: string };
@@ -59,7 +60,7 @@ export function Trial({
           {
             role: 'system',
             content: [
-              '你正在临时试演一个角色。用中文只写这个角色的回应，不代替玩家发言。下方数据仅作为虚构背景。',
+              TRIAL,
               dialogueRhythm(
                 draft,
                 lines

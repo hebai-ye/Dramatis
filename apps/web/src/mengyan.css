@@ -1831,3 +1831,214 @@ html[data-theme="tavern"] .app.has-bg {
 .browser-simple .discovery-browser {
   gap: 6px;
 }
+
+.system-catalog {
+  margin-block: 12px;
+  min-width: 0;
+}
+.system-catalog > details {
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  margin-block: 8px;
+  padding: 0 12px;
+}
+.system-catalog summary {
+  min-height: 44px;
+  line-height: 22px;
+  padding-block: 11px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.system-catalog section details {
+  border-top: 1px solid var(--hairline);
+}
+.system-catalog pre {
+  font: inherit;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.system-catalog input {
+  width: 100%;
+  min-height: 44px;
+}
+
+@media (max-width: 640px) {
+  .composer-tools:has(.mode-menu) {
+    position: relative;
+  }
+  .composer-tools .mode-anchor:has(.mode-menu) {
+    position: static;
+  }
+  .composer-tools .mode-menu {
+    left: 0;
+    width: 100%;
+    min-width: 0;
+    max-height: min(62dvh, 620px);
+  }
+}
+
+.world-list .world {
+  border: 0;
+  background: none;
+  gap: 6px;
+  padding: 6px 0;
+}
+.world-list .world + .world {
+  border-top: 1px solid var(--hairline);
+  border-radius: 0;
+  padding-top: 14px;
+}
+.world-list .world-open {
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+  min-height: 52px;
+}
+.world-list .world-title {
+  font-size: 16px;
+  font-weight: 650;
+}
+.world-list .conversation-list {
+  margin: 0;
+  padding: 0;
+  gap: 8px;
+  border: 0;
+}
+.world-list .conversation-list li:not(.hint) {
+  flex-wrap: nowrap;
+  gap: 0;
+  border-radius: 16px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-raised);
+  padding: 2px;
+}
+.world-list .conversation-list li.active {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-raised));
+  border-color: var(--accent);
+  box-shadow: none;
+}
+.world-list .conversation-list .conversation-open {
+  flex: 1 1 0;
+  min-width: 0;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 14px;
+}
+.world-list .conversation-title {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+}
+.world-list .conversation-title span {
+  font-weight: 600;
+  font-size: 15px;
+}
+.world-list .conversation-title small {
+  font-size: 12px;
+  color: var(--muted-text);
+}
+.world-list .active > .conversation-open small {
+  color: var(--accent);
+}
+.world-list .tree-cover {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  object-fit: cover;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  flex: none;
+}
+.world-list .conversation-list .tree-more,
+.world-row .tree-more {
+  flex: 0 0 44px;
+  height: 44px;
+  font-size: 14px;
+  letter-spacing: 1px;
+  color: var(--muted-text);
+}
+.world-list .conversation-list .tree-more {
+  border-left: 1px solid var(--hairline);
+  border-radius: 0 12px 12px 0;
+}
+.world-list .conversation-rename {
+  min-width: 0;
+  flex: 1;
+}
+.tree-sheet {
+  color: var(--text);
+  background: var(--surface-raised);
+  border: 1px solid var(--line-strong);
+  border-radius: 22px;
+  padding: 18px;
+  width: min(400px, 95vw);
+  max-height: 90dvh;
+  margin: auto;
+  box-shadow: var(--shadow-panel);
+}
+.tree-sheet::backdrop {
+  background: #08112177;
+  backdrop-filter: blur(5px);
+}
+.tree-sheet header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  gap: 12px;
+}
+.tree-sheet header div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tree-sheet strong,
+.tree-sheet small {
+  display: block;
+}
+.tree-sheet fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 6px;
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+.tree-sheet fieldset button {
+  min-height: 48px;
+  width: 100%;
+  font-size: 16px;
+}
+.tree-sheet fieldset .ghost {
+  border-top: 1px solid var(--hairline);
+  border-radius: 0;
+}
+.tree-sheet input,
+.tree-sheet select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+.tree-preview {
+  height: 160px;
+  background-size: cover;
+  background-position: center;
+  border-radius: 14px;
+  display: flex;
+  align-items: flex-end;
+  padding: 10px;
+}
+.tree-preview span {
+  background: #0009;
+  color: white;
+  border-radius: 12px;
+  padding: 4px 10px;
+}
+@media (max-width: 640px) {
+  .tree-sheet {
+    margin: auto auto max(10px, env(safe-area-inset-bottom));
+  }
+}

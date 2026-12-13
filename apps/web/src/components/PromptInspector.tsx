@@ -1,6 +1,7 @@
 import type { AssembledPrompt } from '@dramatis/core';
 import { useEffect, useState } from 'react';
 import { formatTime } from '../lib/format';
+import { catalog } from '../prompt/catalog';
 
 interface Props {
   prompt: AssembledPrompt | null;
@@ -42,10 +43,33 @@ export function PromptInspector({ prompt, sourceLabel, preparedAt }: Props) {
       setCopyNotice({ ok: false, message: '复制失败。请展开正文，选中文本后手动复制。' });
     }
   };
+  const system =
+    prompt?.messages.flatMap((m, i) => (m.role === 'system' ? [{ text: m.content, position: i + 1 }] : [])) ?? [];
+  const directory = (
+    <div className="system-catalog">
+      {prompt && (
+        <details>
+          <summary>本轮系统消息 · {system.length} 条</summary>
+          <p className="hint">仅显示上方来源最近一次准备的内容，按实际消息顺序排列。可能含私人设定和记忆。</p>
+          {system.map((m) => (
+            <section key={m.position}>
+              <strong>第 {m.position} 条消息 · system</strong>
+              <button type="button" className="ghost" onClick={() => void copy(m.text, '系统消息')}>
+                复制原文
+              </button>
+              <pre>{m.text}</pre>
+            </section>
+          ))}
+        </details>
+      )}
+      <InstructionDirectory />
+    </div>
+  );
   if (!prompt) {
     return (
       <section className="panel">
         <h2>Prompt 检查器</h2>
+        {directory}
         <p className="hint">先在对话中准备或发送一轮消息，再打开这里查看对应的模型上下文。</p>
       </section>
     );
@@ -68,6 +92,7 @@ export function PromptInspector({ prompt, sourceLabel, preparedAt }: Props) {
         来源：{sourceLabel ?? '未记录来源'}
         {preparedAt === undefined ? '' : ` · 准备于 ${formatTime(preparedAt)}`}
       </p>
+      {directory}
       <div className="stats">
         <span>
           约 <strong>{report.usedTokens}</strong> / {report.maxTokens} token
@@ -167,5 +192,39 @@ export function PromptInspector({ prompt, sourceLabel, preparedAt }: Props) {
         </p>
       )}
     </section>
+  );
+}
+
+function InstructionDirectory() {
+  const [filter, setFilter] = useState('');
+  const matches = catalog.filter((entry) => entry.join(' ').toLowerCase().includes(filter.trim().toLowerCase()));
+  return (
+    <details>
+      <summary>全部系统指令 · {catalog.length} 项</summary>
+      <p className="hint">
+        这里列出可能使用的规则与模板。独立调用不随每条角色回复一起发送。预算不足时部分内容会被压缩或省略。
+      </p>
+      <input
+        type="search"
+        aria-label="搜索系统指令"
+        placeholder="搜索规则或原文"
+        value={filter}
+        onChange={(e) => setFilter(e.target.value)}
+      />
+      {!matches.length && <p>没有匹配的指令</p>}
+      {[...new Set(matches.map((m) => m[0]))].map((group) => (
+        <section key={group}>
+          <h3>{group}</h3>
+          {matches
+            .filter((m) => m[0] === group)
+            .map(([, title, body]) => (
+              <details key={title}>
+                <summary>{title}</summary>
+                <pre>{body}</pre>
+              </details>
+            ))}
+        </section>
+      ))}
+    </details>
   );
 }

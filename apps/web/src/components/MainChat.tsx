@@ -164,9 +164,9 @@ const MODE_OPTIONS: Array<{
  * 由提示词里的规则去管；缺省「标准」与老数据一致。
  */
 const REPLY_LENGTH_OPTIONS: Array<{ value: ReplyLength; label: string; note: string }> = [
-  { value: 'short', label: '偏短', note: '一到三句，60 字以内' },
-  { value: 'normal', label: '标准', note: '随对话节奏，150 字以内（默认）' },
-  { value: 'long', label: '偏长', note: '可以写到 400 字，适合铺陈场景' },
+  { value: 'short', label: '偏短', note: '重点回应，必要时再补充' },
+  { value: 'normal', label: '标准', note: '随话题自然展开（默认）' },
+  { value: 'long', label: '偏长', note: '展开观察、权衡和行动，简单应答可收住' },
 ];
 
 const SPEAKER_LIMIT_OPTIONS = [

@@ -1,9 +1,14 @@
 import type { Conversation, ConversationId, RoomId, RoomSummary } from '@dramatis/core';
 import { memo, useEffect, useRef, useState } from 'react';
+import { readBackground } from '../lib/appearance';
+import { BACKGROUND_GROUPS, getBackgroundPreset } from '../lib/background-presets';
 import { countRender } from '../lib/render-count';
-import { IconArchive, IconClose, IconEdit, IconPlus, IconSettings } from './Icons';
+import { IconPlus, IconSettings } from './Icons';
 
 interface Props {
+  backgrounds?: ReadonlyMap<ConversationId, string>;
+  defaultBackground?: string;
+  saveBackground?: (id: ConversationId, image: string) => Promise<void>;
   worlds: RoomSummary[];
   activeWorldId: RoomId | null;
   /** 当前世界的对话；已归档的不在这里，改从设置里打开。 */
@@ -15,12 +20,6 @@ interface Props {
   onNewConversation: (id: RoomId) => void;
   onOpenConversation: (id: ConversationId) => void;
   onArchiveConversation: (conversation: Conversation) => void;
-  /**
-   * 改对话名。
-   *
-   * 为什么在这里：手机端把「世界名 · 对话名」那一行删掉之后（用户 2026-09-24 要求），
-   * 标题栏里那个输入框就没了——改名入口搬到对话列表里，和「归档」「彻底删除」并排。
-   */
   onRenameConversation: (conversation: Conversation, title: string) => void;
   onDeleteConversation: (conversation: Conversation) => void;
   onDeleteWorld: (id: RoomId) => void;
@@ -37,6 +36,9 @@ interface Props {
  */
 function WorldTreeImpl({
   worlds,
+  backgrounds,
+  defaultBackground,
+  saveBackground,
   activeWorldId,
   conversations,
   activeConversationId,
@@ -53,6 +55,36 @@ function WorldTreeImpl({
   /** 正在改名的那条对话：一次只允许一条，避免一屏好几个输入框。 */
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
+  const [menu, setMenu] = useState<{ world: RoomSummary; conversation?: Conversation } | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [editing, setEditing] = useState(false);
+  const [image, setImage] = useState('');
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  function open(world: RoomSummary, conversation?: Conversation) {
+    setMenu({ world, conversation });
+    setEditing(false);
+    setError('');
+
+    dialog.current?.showModal();
+  }
+  function close() {
+    dialog.current?.close();
+    setMenu(null);
+  }
+  async function run(task: () => Promise<void>) {
+    setPending(true);
+    setError('');
+    try {
+      await task();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '背景更新失败，请重试。');
+    } finally {
+      setPending(false);
+    }
+  }
+  const selected = menu?.conversation;
+  const preview = image || defaultBackground;
   const [query, setQuery] = useState('');
   const renameRef = useRef<HTMLInputElement | null>(null);
 
@@ -131,29 +163,26 @@ function WorldTreeImpl({
                 </button>
                 <button
                   type="button"
-                  className="ghost danger"
+                  className="ghost tree-more"
+                  aria-label={`世界操作「${world.title}」`}
                   disabled={disabled}
-                  aria-label={`删除世界「${world.title}」`}
-                  title="删除这个世界（素材库里的角色卡与世界书会保留）"
-                  onClick={() => {
-                    if (window.confirm(`确定删除「${world.title}」？全部对话、角色状态与记忆都会被清空。`)) {
-                      onDeleteWorld(world.id);
-                    }
-                  }}
+                  onClick={() => open(world)}
                 >
-                  <IconClose />
+                  •••
                 </button>
               </div>
 
-              <button
-                type="button"
-                className="ghost world-new-conversation"
-                disabled={disabled}
-                onClick={() => onNewConversation(world.id)}
-              >
-                <IconPlus />
-                <span>在这个世界新开一轮对话</span>
-              </button>
+              {isActive && (
+                <button
+                  type="button"
+                  className="ghost world-new-conversation"
+                  disabled={disabled}
+                  onClick={() => onNewConversation(world.id)}
+                >
+                  <IconPlus />
+                  <span>在这个世界新开一轮对话</span>
+                </button>
+              )}
 
               {isActive ? (
                 <ul className="conversation-list">
@@ -163,83 +192,243 @@ function WorldTreeImpl({
                   {(term === '' || world.title.toLocaleLowerCase().includes(term)
                     ? conversations
                     : matchingConversations
-                  ).map((conversation) => (
-                    <li key={conversation.id} className={conversation.id === activeConversationId ? 'active' : ''}>
-                      {renamingId === conversation.id ? (
-                        /* 改名就地做：输入框顶掉标题，Enter 保存、Esc 取消、失焦也算保存 */
-                        <input
-                          ref={renameRef}
-                          className="conversation-rename"
-                          value={draft}
-                          aria-label="对话名"
-                          onChange={(event) => setDraft(event.target.value)}
-                          onKeyDown={(event) => {
-                            if (event.key === 'Enter') commitRename(conversation);
-                            if (event.key === 'Escape') setRenamingId(null);
-                          }}
-                          onBlur={() => commitRename(conversation)}
-                        />
-                      ) : (
+                  ).map((conversation) => {
+                    const cover = backgrounds?.get(conversation.id) || defaultBackground;
+                    return (
+                      <li key={conversation.id} className={conversation.id === activeConversationId ? 'active' : ''}>
+                        {renamingId === conversation.id ? (
+                          /* 改名就地做：输入框顶掉标题，Enter 保存、Esc 取消、失焦也算保存 */
+                          <input
+                            ref={renameRef}
+                            className="conversation-rename"
+                            value={draft}
+                            aria-label="对话名"
+                            onChange={(event) => setDraft(event.target.value)}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter') commitRename(conversation);
+                              if (event.key === 'Escape') setRenamingId(null);
+                            }}
+                            onBlur={() => commitRename(conversation)}
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            className="conversation-open"
+                            disabled={disabled}
+                            title={conversation.title}
+                            aria-current={conversation.id === activeConversationId ? 'page' : undefined}
+                            onClick={() => onOpenConversation(conversation.id)}
+                          >
+                            {cover ? (
+                              <img
+                                className="tree-cover"
+                                alt=""
+                                loading="lazy"
+                                src={getBackgroundPreset(cover)?.thumbnail ?? cover}
+                              />
+                            ) : (
+                              <span className="tree-cover">{conversation.title.slice(0, 1)}</span>
+                            )}
+                            <span className="conversation-title">
+                              <span>{conversation.title}</span>
+                              <small>
+                                {conversation.kind === 'side' ? (
+                                  <>
+                                    <IconSettings /> 管理员
+                                  </>
+                                ) : (
+                                  '剧情'
+                                )}
+                                {conversation.id === activeConversationId ? ' · 当前对话' : ''}
+                              </small>
+                            </span>
+                          </button>
+                        )}
                         <button
                           type="button"
-                          className="conversation-open"
+                          className="ghost tree-more"
                           disabled={disabled}
-                          title={conversation.title}
-                          aria-current={conversation.id === activeConversationId ? 'page' : undefined}
-                          onClick={() => onOpenConversation(conversation.id)}
+                          aria-label={`对话操作「${conversation.title}」`}
+                          onClick={() => open(world, conversation)}
                         >
-                          <span className="conversation-title">
-                            {conversation.kind === 'side' ? <IconSettings /> : null}
-                            <span>{conversation.title}</span>
-                          </span>
-                          <span className="tag">{conversation.kind === 'side' ? '管理员' : '剧情'}</span>
+                          •••
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        className="ghost"
-                        disabled={disabled}
-                        title="改这条对话的名字"
-                        aria-label="改名"
-                        onClick={() => {
-                          setDraft(conversation.title);
-                          setRenamingId(conversation.id);
-                        }}
-                      >
-                        <IconEdit />
-                      </button>
-                      <button
-                        type="button"
-                        className="ghost"
-                        disabled={disabled}
-                        title="归档：把记忆回滚到这条对话开始之前，对话本身保留"
-                        onClick={() => onArchiveConversation(conversation)}
-                      >
-                        <IconArchive />
-                        <span>归档</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="ghost danger"
-                        disabled={disabled}
-                        aria-label={`删除对话「${conversation.title}」`}
-                        title="彻底删除这条对话（不可恢复）"
-                        onClick={() => {
-                          if (window.confirm(`彻底删除「${conversation.title}」？消息与记忆都会一起消失。`)) {
-                            onDeleteConversation(conversation);
-                          }
-                        }}
-                      >
-                        <IconClose />
-                      </button>
-                    </li>
-                  ))}
+                      </li>
+                    );
+                  })}
                 </ul>
               ) : null}
             </li>
           );
         })}
       </ul>
+      <dialog
+        className="tree-sheet"
+        ref={dialog}
+        aria-label={editing ? '对话背景' : selected ? '对话操作' : '世界操作'}
+        onCancel={(e) => {
+          if (pending) e.preventDefault();
+          else setMenu(null);
+        }}
+      >
+        {menu && (
+          <>
+            <header>
+              <div>
+                <small>{selected ? menu.world.title : '世界'}</small>
+                <strong>{selected?.title ?? menu.world.title}</strong>
+              </div>
+              <button type="button" className="ghost" disabled={pending} onClick={close}>
+                取消
+              </button>
+            </header>
+            <fieldset disabled={pending || disabled}>
+              {selected ? (
+                editing ? (
+                  <>
+                    <div
+                      className="tree-preview"
+                      style={preview ? { backgroundImage: `url("${preview}")` } : undefined}
+                    >
+                      <span>{image ? '专属背景' : '跟随全局背景'}</span>
+                    </div>
+                    <p className="hint">仅用于本机当前账户的这条对话。背景强度跟随外观设置。</p>
+                    <select
+                      aria-label="内置对话背景"
+                      value={image.startsWith('data:') ? 'custom' : image}
+                      onChange={(e) => {
+                        setImage(e.target.value);
+                        setError('');
+                      }}
+                    >
+                      <option value="">跟随全局背景</option>
+                      {image.startsWith('data:') && <option value="custom">自选图片</option>}
+                      {BACKGROUND_GROUPS.map((group) => (
+                        <optgroup key={group.id} label={group.label}>
+                          {group.presets.map((p) => (
+                            <option key={p.id} value={p.image}>
+                              {p.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                    <label>
+                      上传图片（最大 2.5 MB）
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (file)
+                            void run(async () => {
+                              const url = await readBackground(file);
+                              const img = new Image();
+                              img.src = url;
+                              await img.decode();
+                              setImage(url);
+                            });
+                        }}
+                      />
+                    </label>
+                    {error && <p role="alert">{error}</p>}
+                    <button
+                      type="button"
+                      disabled={!saveBackground}
+                      onClick={() =>
+                        void run(async () => {
+                          await saveBackground?.(selected.id, image);
+                          close();
+                        })
+                      }
+                    >
+                      {pending ? '处理中…' : '应用背景'}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="ghost"
+                      title="改这条对话的名字"
+                      onClick={() => {
+                        close();
+                        setDraft(selected.title);
+                        setRenamingId(selected.id);
+                      }}
+                    >
+                      改名
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost"
+                      disabled={!backgrounds?.has(selected.id)}
+                      onClick={() => {
+                        setImage(backgrounds?.get(selected.id) ?? '');
+                        setEditing(true);
+                      }}
+                    >
+                      对话背景
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost"
+                      onClick={() => {
+                        close();
+                        onArchiveConversation(selected);
+                      }}
+                    >
+                      归档对话
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost danger"
+                      onClick={() => {
+                        if (window.confirm(`彻底删除「${selected.title}」？消息与记忆都会一起消失。`)) {
+                          close();
+                          onDeleteConversation(selected);
+                        }
+                      }}
+                    >
+                      删除对话
+                    </button>
+                  </>
+                )
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="ghost"
+                    onClick={() => {
+                      close();
+                      onNewConversation(menu.world.id);
+                    }}
+                  >
+                    新建对话
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost danger"
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          `确定删除世界「${menu.world.title}」？全部对话、角色状态与记忆都会被清空。素材库中的角色卡与世界书会保留。`,
+                        )
+                      ) {
+                        close();
+                        onDeleteWorld(menu.world.id);
+                      }
+                    }}
+                  >
+                    删除世界
+                  </button>
+                </>
+              )}
+            </fieldset>
+          </>
+        )}
+      </dialog>
     </>
   );
 }

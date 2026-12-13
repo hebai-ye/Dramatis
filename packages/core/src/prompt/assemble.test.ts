@@ -658,8 +658,8 @@ describe('assemblePrompt / 多角色场景', () => {
     });
     const system = prompt.messages[0]?.content ?? '';
     expect(system).toContain('玩家「旅人」的身份设定：独自寻找失踪的兄长。');
-    expect(system).toContain('未知设定先问，不编造既定事实');
-    expect(system).toContain('只写本角色这一轮的简短回应');
+    expect(system).toContain('涉及未知设定时保留不确定性，不编造既定事实');
+    expect(system).not.toContain('只写本角色这一轮的简短回应');
     expect(system).toContain('不要替他们发言');
   });
 
@@ -990,8 +990,8 @@ describe('assemblePrompt / 多角色场景', () => {
 
     // 历史里的 assistant 消息带「名字：」前缀；真实模型会照抄这个格式，
     // 甚至写成别人的名字（DeepSeek 网页版端到端测试里就是这样），所以要明说
-    expect(system).toContain('不要在回复开头写任何角色名');
-    expect(system).toContain('那是他的回合');
+    expect(system).toContain('不写姓名前缀');
+    expect(system).toContain('第一人称属于标记的说话人');
   });
 });
 
@@ -1035,6 +1035,22 @@ describe('回答长度与反重复（顺序 67e）', () => {
     const normal = styleOf('normal');
     const long = styleOf('long');
 
+    for (const length of ['short', 'normal', 'long'] as const) {
+      const system =
+        assemblePrompt({
+          card,
+          instance,
+          room,
+          scene,
+          history: [],
+          playerInput: '详细说说吧',
+          modes: { ...defaultConversationModes(), replyLength: length },
+          budget: baseBudget,
+        }).messages[0]?.content ?? '';
+      expect(system).not.toMatch(/简短回应；不续演|(?:60|150|400) 字/);
+      expect(system.match(/回答长度（/g)).toHaveLength(1);
+      expect(system.match(/用 # 开头/g)).toHaveLength(1);
+    }
     expect(short).toContain('回答长度（偏短）');
     expect(short).not.toContain('回答长度（标准）');
     expect(normal).toContain('回答长度（标准）');
@@ -1101,7 +1117,7 @@ describe('回答长度与反重复（顺序 67e）', () => {
     const style = prompt.blocks.find((block) => block.id === 'reply-style')?.content ?? '';
     expect(style).toContain('人设要挑场合');
     expect(style).toContain('不要连着几轮反复说');
-    expect(style).toContain('把话头从眼前正在发生的事上拽回自己身上');
+    expect(style).toContain('让它体现在具体的选择里');
 
     const instruction = prompt.blocks.find((block) => block.id === 'instruction');
     expect(instruction?.content).toContain('人设是你的底子，不是这一轮非说不可的台词');
@@ -1251,6 +1267,7 @@ describe('同轮后发言者的指令', () => {
       budget: baseBudget,
     });
     expect(prompt.blocks.find((block) => block.id === 'instruction')?.content).toContain('只写动作与神态，不要开口');
+    expect(prompt.blocks.some((b) => b.id === 'format' || b.id === 'reply-style')).toBe(false);
   });
 });
 

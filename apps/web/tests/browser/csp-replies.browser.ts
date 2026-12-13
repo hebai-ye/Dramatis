@@ -284,3 +284,119 @@ test('聊天中可批量挂载和移除世界书，下一次请求和刷新后�
     await context.close();
   }
 });
+
+test('手机 Prompt 区分系统指令目录与本轮原文，模式菜单不越界', async ({ browser }) => {
+  const { context, page } = await isolatedApp(browser);
+  try {
+    await configureDummyProvider(page);
+    await makeWorldWithCard(page);
+    await page.getByRole('button', { name: '折叠左栏' }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: '阵容面板' }).click();
+    await page.getByText('Prompt', { exact: true }).last().click();
+    await page.getByText(/全部系统指令/).click();
+    await page.getByLabel('搜索系统指令').fill('定向重抽');
+    await expect(page.locator('.system-catalog')).toContainText('追加到原有意图');
+    await page.keyboard.press('Escape');
+    await page.getByRole('textbox', { name: '对话输入', exact: true }).fill('早上好');
+    await page.locator('.composer').getByRole('button', { name: '发送' }).click();
+    await expect(page.locator('.message-row.character')).toContainText('CSP_FAKE_COMPLETE');
+    await page.getByRole('button', { name: '阵容面板' }).click();
+    await page.getByText('Prompt', { exact: true }).last().click();
+    await page.getByText(/本轮系统消息/).click();
+    await expect(page.locator('.system-catalog pre').first()).toContainText('CSP 测试角色');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: '对话模式' }).click();
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 720 });
+      await expect(page.locator('.mode-menu')).toBeInViewport({ ratio: 0.99 });
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test('窄屏分组、对话独立背景与刷新恢复、改名、搜索和取消删除', async ({ browser }) => {
+  const { page, context } = await isolatedApp(browser);
+  try {
+    await configureDummyProvider(page);
+    await makeWorldWithCard(page);
+    await page.getByRole('button', { name: '折叠左栏' }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: '展开左栏' }).click();
+    const rail = page.locator('.left-rail');
+    await expect(rail.getByRole('button', { name: /删除世界|删除对话/ })).toHaveCount(0);
+    await rail
+      .getByRole('button', { name: /对话操作/ })
+      .first()
+      .click();
+    await rail.getByRole('button', { name: '对话背景' }).click();
+    await page.getByLabel('内置对话背景').selectOption('/backgrounds/v1/mystery-harbor.webp');
+    await page.getByText('应用背景', { exact: true }).click();
+    await expect(page.locator('.app')).toHaveCSS('--chat-bg', /mystery-harbor/);
+    await expect(rail.locator('.tree-cover').first()).toHaveAttribute('src', /thumbs.*mystery-harbor/);
+    await rail
+      .getByRole('button', { name: /对话操作/ })
+      .first()
+      .click();
+    await rail.getByRole('button', { name: '改名', exact: true }).first().click();
+    await rail.getByLabel('对话名', { exact: true }).fill('雨夜来信');
+    await rail.getByLabel('对话名', { exact: true }).press('Enter');
+    await expect(rail.locator('.conversation-open')).toContainText('雨夜来信');
+    const search = rail.locator('.world-search input');
+    await search.fill('找不到的对话');
+    await expect(rail.locator('.conversation-open')).toHaveCount(0);
+    await search.fill('雨夜');
+    for (const name of [/删除对话/, /删除世界/]) {
+      await rail
+        .getByRole('button', { name: name.test('删除世界') ? /世界操作/ : /对话操作/ })
+        .first()
+        .click();
+      let prompted = false;
+      page.once('dialog', async (d) => {
+        prompted = d.type() === 'confirm';
+        await d.dismiss();
+      });
+      await rail.getByRole('button', { name }).first().click();
+      expect(prompted).toBe(true);
+      await page.getByRole('button', { name: '取消', exact: true }).click();
+      await expect(rail.locator('.conversation-open')).toContainText('雨夜来信');
+    }
+    await search.fill('');
+    await rail.locator('.world-new-conversation').click();
+    const form = page.getByRole('dialog', { name: '新一轮对话' });
+    await form.getByLabel('对话名').fill('雾港来客');
+    await form.getByRole('button', { name: '开始' }).click();
+    await expect(form).toBeHidden();
+    await expect(page.locator('.app')).not.toHaveCSS('--chat-bg', /mystery-harbor/);
+    await page.getByRole('button', { name: '展开左栏' }).click();
+    const more = rail.getByRole('button', { name: /对话操作「雾港来客/ });
+    await expect(more).toBeVisible();
+    await more.click();
+    await rail.getByRole('button', { name: '对话背景' }).click();
+    const picker = page.getByLabel('内置对话背景');
+    await picker.selectOption('/backgrounds/v1/fantasy-forest.webp');
+    await rail.locator('.tree-sheet input[type=file]').setInputFiles({
+      name: 'background.png',
+      mimeType: 'image/png',
+      buffer: (await import('../csp/fixtures')).BACKGROUND_PNG,
+    });
+    await expect(rail.locator('.tree-preview')).toContainText('专属背景');
+    await expect(picker).toHaveValue('custom');
+    await page.getByText('应用背景', { exact: true }).click();
+    await expect(page.locator('.app')).toHaveCSS('--chat-bg', /data:image/);
+    await page.reload();
+    await expect(page.locator('.app')).toHaveCSS('--chat-bg', /data:image/);
+    await page.getByRole('button', { name: '稍后配置' }).click();
+    await page.getByRole('button', { name: '展开左栏' }).click();
+    await more.click();
+    await rail.getByRole('button', { name: '对话背景' }).click();
+    await picker.selectOption('');
+    await page.getByText('应用背景', { exact: true }).click();
+    await expect(page.locator('.app')).not.toHaveCSS('--chat-bg', /data:image/);
+    await rail.locator('.conversation-open').filter({ hasText: '雨夜来信' }).click();
+    await expect(page.locator('.app')).toHaveCSS('--chat-bg', /mystery-harbor/);
+  } finally {
+    await context.close();
+  }
+});

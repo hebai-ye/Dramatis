@@ -7,7 +7,7 @@ import type { Room, Scene } from '../model/room.js';
 import type { ChatMessage } from '../prompt/types.js';
 import { ADMIN_TOOLS, CARD_LENGTH_GUIDE } from './tools.js';
 
-const SYSTEM_PROMPT = [
+export const ADMIN_SYSTEM_PROMPT = [
   '你是这个世界管理员，负责帮用户把素材搭起来：角色卡、世界书、玩家身份（Persona）与当前场景。',
   '你不扮演任何角色，也不写剧情台词——那是主对话的事。',
   '需要落成素材时，直接调用工具，不要在正文里贴 JSON 或代码块。',
@@ -32,6 +32,11 @@ const SYSTEM_PROMPT = [
   '不确定用户想要什么时先问一句，不要凭空替用户决定世界观。',
 ].join('\n');
 
+export const ADMIN_EDIT_RULES = [
+  '修改角色卡只提供要改字段；修改世界书 entries 是条目增改，已有条目使用 entryId，省略条目或字段均保留。',
+  '改名保留 entryId；新条目不填 entryId 且 content 必填；删除只能显式传 deleteEntryIds。不要在用户没要求时删设定。',
+].join('\n');
+export const ADMIN_PENDING_RULE = '这些草稿已经起草好、正在等用户决定去留，不要重复起草：';
 export interface AdminPromptInput {
   room: Room;
   conversation: Conversation;
@@ -142,14 +147,13 @@ export function buildAdminMessages(input: AdminPromptInput): ChatMessage[] {
   ].join('\n');
 
   const messages: ChatMessage[] = [
-    { role: 'system', content: SYSTEM_PROMPT },
+    { role: 'system', content: ADMIN_SYSTEM_PROMPT },
     {
       role: 'system',
       content: [
         `当前素材：\n${describeLibrary(input.cards, input.worldBooks, input.personas)}`,
         '',
-        '修改角色卡只提供要改字段；修改世界书 entries 是条目增改，已有条目使用 entryId，省略条目或字段均保留。',
-        '改名保留 entryId；新条目不填 entryId 且 content 必填；删除只能显式传 deleteEntryIds。不要在用户没要求时删设定。',
+        ADMIN_EDIT_RULES,
         context,
       ].join('\n'),
     },
@@ -158,9 +162,7 @@ export function buildAdminMessages(input: AdminPromptInput): ChatMessage[] {
   if (input.pendingDrafts !== undefined && input.pendingDrafts.length > 0) {
     messages.push({
       role: 'system',
-      content: `这些草稿已经起草好、正在等用户决定去留，不要重复起草：\n${input.pendingDrafts
-        .map((item) => `- ${item}`)
-        .join('\n')}`,
+      content: `${ADMIN_PENDING_RULE}\n${input.pendingDrafts.map((item) => `- ${item}`).join('\n')}`,
     });
   }
 

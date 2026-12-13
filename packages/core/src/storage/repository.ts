@@ -71,6 +71,8 @@ export const COLLECTIONS = {
   providerCredentials: 'providerCredentials',
 } as const;
 
+export const conversationBackdropKey = (id: ConversationId) => `appearance.conversation.${id}`;
+
 export const META_KEYS = {
   schemaVersion: 'schema.version',
   lastRoomId: 'session.lastRoomId',
@@ -1257,7 +1259,10 @@ export class Repository {
     // 时间线可以当作没发生过，钱不行
     const usage = await this.store.list<{ id: string }>(COLLECTIONS.usageRecords, { where: { roomId: id } });
 
-    for (const conversation of conversations) await this.softDelete(COLLECTIONS.conversations, conversation.id, at);
+    for (const conversation of conversations) {
+      await this.softDelete(COLLECTIONS.conversations, conversation.id, at);
+      await this.deleteMeta(conversationBackdropKey(conversation.id));
+    }
     for (const scene of scenes) await this.softDelete(COLLECTIONS.scenes, scene.id, at);
     for (const instance of instances) await this.softDelete(COLLECTIONS.instances, instance.id, at);
     for (const message of messages) await this.softDelete(COLLECTIONS.messages, message.id, at);
@@ -1313,6 +1318,7 @@ export class Repository {
     for (const memory of memories) await this.softDelete(COLLECTIONS.memories, memory.id, at);
     for (const chapter of chapters) await this.softDelete(COLLECTIONS.chapterSummaries, chapter.id, at);
     await this.softDelete(COLLECTIONS.conversations, id, at);
+    await this.deleteMeta(conversationBackdropKey(id));
 
     const room = await this.getRoom(conversation.roomId);
     if (room?.activeConversationId === id) {

@@ -75,5 +75,4 @@ export function intentKind(intent: string | null | undefined): IntentKind {
 }
 
 /** 写进 prompt 的格式要求。短，放在每轮指令的最后一段。 */
-export const INTENT_FORMAT_RULE =
-  '先写一行 `意图：<这一轮你想做什么，一句话>`，然后空一行再写对白与动作。意图只写你自己的打算，不要写别人。';
+export const INTENT_FORMAT_RULE = '先写一行 `意图：<这一轮你想做什么，一句话>`，然后空一行再写本轮正文。';

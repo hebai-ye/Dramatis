@@ -49,7 +49,7 @@ export interface SceneSummaryInput {
   previousSummary: string;
 }
 
-const SCENE_SYSTEM = [
+export const SCENE_SYSTEM = [
   '你在给一出多角色戏做场记。把刚发生的对话压成简短的客观记述。',
   '只写发生了什么，不写谁的内心，不做评价，不预测接下来会怎样。',
   '只输出一个 JSON 对象，不要解释，不要写代码块标记。',
@@ -161,7 +161,7 @@ export interface ChapterSummaryInput {
   playerName: string;
 }
 
-const CHAPTER_SYSTEM = [
+export const CHAPTER_SYSTEM = [
   '你在给一出多角色戏写分章回顾。把几场戏串成一条线索。',
   '只写发生了什么，不写谁的内心，不做评价。',
   '只输出一个 JSON 对象，不要解释，不要写代码块标记。',

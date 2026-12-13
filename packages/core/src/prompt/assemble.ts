@@ -204,7 +204,7 @@ function describeTraits(traits: CharacterInstance['traits']): string {
   return parts.join('、');
 }
 
-function defaultSystemPrompt(displayName: string, playerName: string): string {
+export function defaultSystemPrompt(displayName: string, playerName: string): string {
   return [
     `你正在参与的是一场多角色扮演对话。玩家扮演的是「${playerName}」。`,
     `你只扮演「${displayName}」这一个角色，始终以其身份说话与行动。`,
@@ -233,7 +233,7 @@ function defaultSystemPrompt(displayName: string, playerName: string): string {
  * - `intentFirst` 不是给模型的约束，它决定了**生成前那一次便宜调用**做不做
  *   （`session/turn.ts` 的意图规划），所以照旧不落到这里。
  */
-function describeModes(modes: ConversationModes | undefined): string[] {
+export function describeModes(modes: ConversationModes | undefined): string[] {
   if (!modes) return [];
   const lines: string[] = [];
   const unlimited = unlimitedModeOf(modes);
@@ -296,6 +296,12 @@ function describePresence(presence: CharacterInstance['presence']): string {
   }
 }
 
+export const CAST_INSTRUCTIONS = {
+  locked: '导演指令：本场景名单已锁定。不得引入任何新角色，也不要提及未在场角色进入场景。',
+  invite_only: '导演指令：只有玩家明确召唤的角色才能进入场景，不要自行引入其他角色。',
+  triggered: '导演指令：只有设定被触发的角色才能进入场景。',
+};
+
 function buildSceneBlock(
   scene: Scene | null,
   cast: readonly CharacterInstance[],
@@ -306,20 +312,7 @@ function buildSceneBlock(
   const lines = [`地点：${scene.location.trim() === '' ? '未指定' : scene.location.trim()}`];
   if (scene.worldTime.trim() !== '') lines.push(`时间：${scene.worldTime.trim()}`);
 
-  switch (scene.castPolicy) {
-    case 'locked':
-      lines.push('导演指令：本场景名单已锁定。不得引入任何新角色，也不要提及未在场角色进入场景。');
-      break;
-    case 'invite_only':
-      lines.push('导演指令：只有玩家明确召唤的角色才能进入场景，不要自行引入其他角色。');
-      break;
-    case 'triggered':
-      lines.push('导演指令：只有设定被触发的角色才能进入场景。');
-      break;
-    default:
-      // open 策略不追加额外约束，角色可以自行入场
-      break;
-  }
+  if (scene.castPolicy !== 'open') lines.push(CAST_INSTRUCTIONS[scene.castPolicy]);
 
   if (scene.summary.trim() !== '') lines.push(`场景摘要：${scene.summary.trim()}`);
   // 滚动场记（P1-5 的场景层）：已经过去的部分不再占原文的位置
@@ -824,101 +817,48 @@ export function assemblePrompt(input: AssembleInput): AssembledPrompt {
   const otherSpeakers = cast
     .filter((member) => member.id !== input.instance.id && member.presence === 'onstage')
     .map((member) => member.displayName);
-  const othersClause = otherSpeakers.length === 0 ? '' : `场景中还有 ${otherSpeakers.join('、')}，不要替他们发言。`;
-  const turnPositionInstruction =
-    input.turnPosition === undefined
-      ? ''
-      : [
-          `\n本回合由你扮演「${input.instance.displayName}」，你是本回合第 ${String(input.turnPosition.index)} 位、共 ${String(input.turnPosition.total)} 位被选中的回应者。`,
-          `只写「${input.instance.displayName}」能说的台词和能做的动作。历史中其他角色本回合刚说过的话，是你可听见的现场经过；不要复述他们已经回答的内容。若没有新的信息、立场或动作，用简短反应推进这一拍。`,
-          '不要替其他角色说话、决定动作或写出其内心。不要把其他角色的经历、私有记忆、道具或身份写成自己的。历史里的【名字】仅用于标明说话者，你的正文仍按现有格式写，不加姓名前缀。',
-        ].join('\n');
-
   blocks.push({
     id: 'instruction',
     kind: 'instruction',
     label: '本轮指令',
-    content:
-      `现在轮到你发言。请以「${input.instance.displayName}」的身份回应，保持角色不跳出。` +
-      // 顺序 96：紧跟「保持角色不跳出」放一句收敛，正对着它——用户反馈角色每轮都在
-      // 彰显人设。完整规矩在可丢弃的 `reply-style` 块里，这一句在**不可丢弃**的指令块里，
-      // 保证预算再紧也有一句在场。
-      '人设是你的底子，不是这一轮非说不可的台词：只在当前这件事真的用得上、或者玩家问起时才提。' +
-      (playerDescription === '' ? '' : `玩家「${playerName}」的身份设定：${playerDescription}\n`) +
-      othersClause +
-      '不要代替玩家行动，也不要描写玩家的内心想法。' +
-      '未知设定先问，不编造既定事实。只写本角色这一轮的简短回应；不续演别人，那是他的回合。' +
-      // 历史记录里的 assistant 消息带着「名字：」前缀（多人同场时才加），
-      // 真实模型会照着这个格式往下写，甚至写成别人的名字——所以这里必须说清
-      // 前缀只是给它看的标记，它自己回复时不要带。
-      '直接写你的对白与动作，不要在回复开头写任何角色名（不要出现「某某：」这样的前缀）。' +
-      '历史记录里的【名字】只是给你看的说话人标记，你的回复里不要出现这种标记。' +
-      describeModes(input.modes)
-        .map((line) => `\n${line}`)
-        .join('') +
-      // 放在最后：这一句是模型生成前读到的最后一段。写在前面的规则它经常漏——
-      // DeepSeek 网页版端到端测试里，动作 `#` 的遵守率只有约 2/9。
-      '\n格式（必须遵守）：动作与神态用 `#` 独占一行开头；对白不加任何名字前缀。' +
-      // 导演调用已经判断过「这一轮他该做什么」，把结论给它，别让它再猜一遍
-      (input.intent === undefined || input.intent.trim() === ''
-        ? ''
-        : `\n你这一轮打算：${input.intent.trim()}。照着这个打算写，但不要把这一行写进回复。`) +
-      turnPositionInstruction +
-      // 意图先行（P1-6 的零额外调用版）：先声明这一轮想做什么，再落笔
-      `\n${INTENT_FORMAT_RULE}` +
-      (input.intentMode === 'hold_back'
-        ? '\n本轮例外：想说没说，只写动作与神态，不要开口；上面的通用「对白与动作」要求在此按纯动作执行。'
-        : ''),
+    content: turnInstruction(input, input.instance.displayName, playerName, playerDescription, otherSpeakers),
     priority: PRIORITY.instruction,
     droppable: false,
   });
 
-  // 示范单独成块并且**可丢弃**：它是提升格式遵守率的优化项，不是必需品。
-  // 预算紧张时应当先让位给记忆，而不是把整条 prompt 顶出预算。
-  /*
-   * 顺序 67e：回答长度与反重复；顺序 96：人设表达收敛。
-   *
-   * 178 轮真实模型长跑里，回复从 171 字涨到 325 字、自称名字从 0.9 次涨到 5.6 次，
-   * 于是「她把杯子放下」写成了「（角色名）把杯子放下」。用户裁定：动作可以连着做
-   * 几个不同的，但不许同一个动作重复；长度要收紧，同时给用户三档自己选。
-   *
-   * 顺序 96 把「人设表达要挑场合」并进同一块（用户 2026-09-30：角色执着于人设、
-   * 每轮都彰显自己）。它是同一类质量规矩，就跟着这块走，不另外占一档优先级；
-   * 指令块里那同样的一句是它在预算被榨干时的兜底。
-   *
-   * 它**可丢弃**：这是质量规矩，不是正确性必需——预算被榨干时先让位给记忆与人设。
-   * 但优先级只比「本轮指令」低一点，正常预算下一定在，历史被丢光之前轮不到它。
-   */
-  blocks.push({
-    id: 'reply-style',
-    kind: 'format',
-    label: '回答长度、反重复与人设收敛',
-    content: [
-      NO_REPEAT_RULE,
-      PERSONA_RESTRAINT_RULE,
-      dialogueRhythm(
-        mentionText,
-        partition.kept
-          .slice(-12)
-          .filter((m) => m.speakerInstanceId === input.instance.id && m.role === 'character')
-          .map((m) => m.content),
-      ),
-      REPLY_LENGTH_RULES[replyLengthOf(input.modes)],
-    ].join('\n'),
-    priority: PRIORITY.instruction - 50,
-    droppable: true,
-    compressed: REPLY_LENGTH_RULES[replyLengthOf(input.modes)],
-  });
+  // 仅在允许说话时提供对白示例与对话节奏建议。
+  const actionOnly = input.intentMode === 'hold_back' || (input.modes?.silent && !unlimitedModeOf(input.modes));
+  if (!actionOnly) {
+    blocks.push({
+      id: 'reply-style',
+      kind: 'format',
+      label: '回答长度、反重复与人设收敛',
+      content: [
+        NO_REPEAT_RULE,
+        PERSONA_RESTRAINT_RULE,
+        dialogueRhythm(
+          mentionText,
+          partition.kept
+            .slice(-12)
+            .filter((m) => m.speakerInstanceId === input.instance.id && m.role === 'character')
+            .map((m) => m.content),
+        ),
+        REPLY_LENGTH_RULES[replyLengthOf(input.modes)],
+      ].join('\n'),
+      priority: PRIORITY.instruction - 50,
+      droppable: true,
+      compressed: REPLY_LENGTH_RULES[replyLengthOf(input.modes)],
+    });
 
-  blocks.push({
-    id: 'format',
-    kind: 'format',
-    label: '格式示范',
-    content: ACTION_FORMAT_EXAMPLES,
-    priority: PRIORITY.history + 50,
-    droppable: true,
-    compressed: ACTION_FORMAT_RULE,
-  });
+    blocks.push({
+      id: 'format',
+      kind: 'format',
+      label: '格式示范',
+      content: ACTION_FORMAT_EXAMPLES,
+      priority: PRIORITY.history + 50,
+      droppable: true,
+    });
+  }
 
   // 同一回合里第二名角色发言时 playerInput 为空——玩家的话已经在历史里了，
   // 再插一次会把同一句台词说两遍。
@@ -972,4 +912,31 @@ export function assemblePrompt(input: AssembleInput): AssembledPrompt {
     },
     memoryStats,
   };
+}
+
+export function turnInstruction(
+  input: Pick<AssembleInput, 'turnPosition' | 'modes' | 'intent' | 'intentMode'>,
+  displayName: string,
+  playerName: string,
+  playerDescription: string,
+  otherSpeakers: readonly string[],
+): string {
+  const position = input.turnPosition;
+  return [
+    `现在轮到你发言。请以「${displayName}」的身份回应。`,
+    '人设是你的底子，不是这一轮非说不可的台词。涉及未知设定时保留不确定性，不编造既定事实。',
+    playerDescription && `玩家「${playerName}」的身份设定：${playerDescription}`,
+    otherSpeakers.length ? `场景中还有 ${otherSpeakers.join('、')}，不要替他们发言。` : '',
+    position && position.total > 1
+      ? `你是本回合第 ${position.index} 位、共 ${position.total} 位回应者。不要复述他们已经回答的内容。不要把其他角色的经历、私有记忆、道具或身份写成自己的。`
+      : '',
+    ...describeModes(input.modes),
+    input.intent?.trim() && `你这一轮打算：${input.intent.trim()}。把它落实到回应里。`,
+    INTENT_FORMAT_RULE,
+    input.intentMode === 'hold_back' && (!input.modes?.silent || unlimitedModeOf(input.modes))
+      ? '本轮只写动作与神态，不要开口。'
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
 }

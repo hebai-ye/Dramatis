@@ -193,6 +193,10 @@ it('searches local names while preserving selected IDs and rename targets', () =
   tree = render(() => component(props));
   expect(nodes(tree).filter((n) => n.props.className === 'world-open')).toHaveLength(1);
   expect(nodes(tree).find((n) => n.props.className === 'conversation-open')?.props['aria-current']).toBe('page');
+  const menu = nodes(tree).find((n) => String(n.props['aria-label']).startsWith('对话操作「'));
+  if (!menu) throw new Error('Missing menu');
+  click(menu);
+  tree = render(() => component(props));
   const renameButton = nodes(tree).find((n) => n.type === 'button' && n.props.title === '改这条对话的名字');
   if (!renameButton) throw new Error('Missing rename');
   click(renameButton);

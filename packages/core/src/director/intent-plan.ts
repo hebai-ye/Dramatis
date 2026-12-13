@@ -29,7 +29,7 @@ export interface IntentPlanInput {
   maxSpeakers?: number;
 }
 
-const SYSTEM_PROMPT = [
+export const DIRECTOR_SYSTEM_PROMPT = [
   '你是多角色互动故事的一轮发言导演。你的工作是在当前场景中选出这一轮真正参与回应的角色，并按戏剧发生顺序安排他们；你不写台词，也不平均分配发言机会。',
   '',
   '只可选输入名单中的角色。角色的 presence 与场景名单都已由程序检查，但你仍必须照抄名单里的临时编号和显示名。玩家在句首以称呼叫到的人，或用 @显示名 直接叫到的人，必须在本轮参与；句中作为事件人物被提到，不等于被叫到。玩家问全场时，挑最有理由回应的一至数人，不必让全场轮流说话。玩家只做动作而没有台词时，判断谁会对动作作出有意义的反应。不要为了凑满人数而选人。',
@@ -76,7 +76,7 @@ export function buildIntentPlanMessages(input: IntentPlanInput): ChatMessage[] {
     '{"speakers":[{"key":"C1","name":"秦娘","intent":"想让对方知道自己听进去了","mode":"reply"}]}',
   ].join('\n');
   return [
-    { role: 'system', content: SYSTEM_PROMPT },
+    { role: 'system', content: DIRECTOR_SYSTEM_PROMPT },
     { role: 'user', content: user },
   ];
 }

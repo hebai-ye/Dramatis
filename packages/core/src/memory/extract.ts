@@ -5,7 +5,7 @@ import type { ChatMessage } from '../prompt/types.js';
 import { asRecord } from '../util/json.js';
 import { type ExtractedMemory, MemoryExtractionError, type RawObservation } from './types.js';
 
-const SYSTEM_PROMPT = [
+export const EXTRACTION_SYSTEM_PROMPT = [
   '你是一个叙事记录员。阅读刚发生的一段对话，然后只输出一个 JSON 对象。',
   '不要写解释，不要写代码块标记，除了那个 JSON 对象什么都不要输出。',
 ].join('\n');
@@ -50,7 +50,7 @@ export function buildExtractionMessages(input: ExtractionInput): ChatMessage[] {
   ].join('\n');
 
   return [
-    { role: 'system', content: SYSTEM_PROMPT },
+    { role: 'system', content: EXTRACTION_SYSTEM_PROMPT },
     {
       role: 'user',
       content: [context, '', '对话：', renderConversation(input), '', FIELD_GUIDE, '', FORMAT_HINT].join('\n'),

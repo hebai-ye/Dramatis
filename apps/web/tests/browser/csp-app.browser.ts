@@ -140,14 +140,22 @@ test('actual App imports fixed PNG/JSON cards and renders a data background; CSP
 }) => {
   const { context, page } = await isolatedApp(browser);
   try {
+    await page.getByRole('button', { name: '稍后配置' }).click();
     await makeWorldWithCard(page);
-    const upload = page.locator('.left-rail input[type=file]');
+    const rail = page.locator('.left-rail');
+    const upload = rail.locator('input[type=file]');
     await upload.setInputFiles({ name: 'csp-card.json', mimeType: 'application/json', buffer: JSON_CARD });
+    await expect(rail.getByRole('button', { name: /角色库/ })).toContainText('2');
+    await expect(page.getByText('CSP JSON 素材', { exact: true }).first()).toBeVisible();
+    await page.keyboard.press('Escape');
     await upload.setInputFiles({ name: 'csp-card.png', mimeType: 'image/png', buffer: pngCard() });
-    await page.locator('.left-rail').getByRole('button', { name: '查看已有角色卡' }).click();
-    await expect(page.locator('.left-rail select')).toContainText('CSP JSON 素材');
-    await expect(page.locator('.left-rail select')).toContainText('CSP PNG 素材');
-    await page.locator('.left-rail').getByRole('button', { name: '返回列表' }).click();
+    await expect(rail.getByRole('button', { name: /角色库/ })).toContainText('3');
+    await expect(page.getByText('CSP PNG 素材', { exact: true }).first()).toBeVisible();
+    await page.keyboard.press('Escape');
+    await rail.getByRole('button', { name: /角色库/ }).click();
+    await expect(page.locator('.library-list')).toContainText('CSP JSON 素材');
+    await expect(page.locator('.library-list')).toContainText('CSP PNG 素材');
+    await page.keyboard.press('Escape');
     await page.locator('.left-rail').getByRole('button', { name: '设置' }).click();
     const dialog = page.getByRole('dialog', { name: '设置' });
     await dialog.getByRole('button', { name: /外观与显示/ }).click();

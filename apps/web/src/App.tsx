@@ -68,6 +68,7 @@ import {
 } from './lib/bridge-store';
 import { chatBooks, mountPatch } from './lib/chat-books';
 import { ChatDraftProvider, type SubmitOutcome } from './lib/chat-draft';
+import { useConversationBackgrounds } from './lib/conversation-background';
 import { activeDbName } from './lib/db';
 import { createLazyModule } from './lib/lazy-module';
 import { avatarOf } from './lib/portraits';
@@ -170,6 +171,8 @@ export function App() {
 
   /** 外观偏好：色调（酒馆 / 浅色 / 深色）、对话区背景、意图是否默认展开。 */
   const appearance = useAppearance();
+  const backdrops = useConversationBackgrounds(db, session.conversations);
+  const chatBackground = (conversation && backdrops.values?.get(conversation.id)) || appearance.value.background;
 
   /**
    * 左栏的可见性。
@@ -1354,7 +1357,7 @@ export function App() {
           className={[
             'app',
             appearance.value.novel ? 'novel' : '',
-            appearance.value.background === '' ? '' : 'has-bg',
+            chatBackground === '' ? '' : 'has-bg',
             /*
              * 手机上左右两侧都是「把主对话推开」的卡片（用户 2026-09-24 要求，
              * 参考他给的 DeepSeek 截图），所以打开状态要落在根上，CSS 才能一起位移
@@ -1367,8 +1370,8 @@ export function App() {
             .join(' ')}
           style={
             {
-              '--chat-bg': appearance.value.background === '' ? 'none' : `url("${appearance.value.background}")`,
-              '--chat-bg-opacity': appearance.value.background === '' ? 0 : appearance.value.backgroundOpacity,
+              '--chat-bg': chatBackground === '' ? 'none' : `url("${chatBackground}")`,
+              '--chat-bg-opacity': chatBackground === '' ? 0 : appearance.value.backgroundOpacity,
             } as React.CSSProperties
           }
         >
@@ -1451,7 +1454,11 @@ export function App() {
                       </div>
                     ) : null}
 
+                    {backdrops.error && <p role="status">{backdrops.error}</p>}
                     <WorldTree
+                      backgrounds={backdrops.values}
+                      defaultBackground={appearance.value.background}
+                      saveBackground={backdrops.save}
                       worlds={session.worlds}
                       activeWorldId={world?.id ?? null}
                       conversations={session.conversations}

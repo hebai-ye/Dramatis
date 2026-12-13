@@ -116,19 +116,8 @@ export function useAppearance(): AppearanceApi {
 
   const setBackgroundFromFile = useCallback(
     async (file: File): Promise<void> => {
-      if (!file.type.startsWith('image/')) throw new Error('这个文件不是图片。');
-      if (file.size > BACKGROUND_MAX_BYTES) {
-        throw new Error(
-          `图片太大了（${Math.round(file.size / 1024)} KB）。${Math.round(BACKGROUND_MAX_BYTES / 1024)} KB 以内才能存在本机。`,
-        );
-      }
-      const buffer = await file.arrayBuffer();
-      let binary = '';
-      const bytes = new Uint8Array(buffer);
-      for (let index = 0; index < bytes.length; index += 0x8000) {
-        binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
-      }
-      persist({ ...valueRef.current, background: `data:${file.type};base64,${btoa(binary)}` });
+      const background = await readBackground(file);
+      persist({ ...valueRef.current, background });
     },
     [persist],
   );
@@ -136,4 +125,20 @@ export function useAppearance(): AppearanceApi {
   const retryPersist = useCallback(() => persist(valueRef.current), [persist]);
 
   return { value, persistenceError, hasSavedChanges, retryPersist, patch, setBackgroundFromFile };
+}
+
+export async function readBackground(file: File) {
+  if (!file.type.startsWith('image/')) throw new Error('这个文件不是图片。');
+  if (file.size > BACKGROUND_MAX_BYTES) {
+    throw new Error(
+      `图片太大了（${Math.round(file.size / 1024)} KB）。${Math.round(BACKGROUND_MAX_BYTES / 1024)} KB 以内才能存在本机。`,
+    );
+  }
+  const buffer = await file.arrayBuffer();
+  let binary = '';
+  const bytes = new Uint8Array(buffer);
+  for (let index = 0; index < bytes.length; index += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+  }
+  return `data:${file.type};base64,${btoa(binary)}`;
 }

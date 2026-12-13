@@ -493,9 +493,15 @@ function BrowserSession({
               target="_blank"
               rel="noreferrer"
             >
-              原站与扩展翻译 ↗
+              打开原站 ↗
             </a>
           </div>
+          <details className="translate-guide">
+            <summary>如何将整页译为中文？</summary>
+            <p>
+              梦演无法直接翻译这个跨站内嵌页。点「打开原站」，再从手机浏览器的页面菜单选择「翻译」，目标语言选中文。可用选项取决于浏览器。
+            </p>
+          </details>
           <iframe
             title="Character Tavern 原站"
             src={trending ? 'https://character-tavern.com/' : sources['Character Tavern']}
@@ -507,56 +513,62 @@ function BrowserSession({
       {source === 'TavernCard' && (
         <section>
           <h2>TavernCard</h2>
-          <div className="shelf-actions">
-            <input
-              type="search"
-              aria-label="筛选 TavernCard"
-              placeholder="按角色名筛选"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-            />
-            <button type="button" className="ghost" onClick={showArchive}>
-              收藏与导入
-            </button>
-          </div>
-          <p className="hint">探索页索引 · 2026-12-14 · 原站限制内嵌。可在此收藏，详情在新窗口打开。</p>
-          <div className="tc-index">
-            {tavernIndex
-              .filter((x) => x.name.toLowerCase().includes(filter.trim().toLowerCase()))
-              .map((x) => {
-                const card = pageCard(x.url, x.name);
-                if (!card) return null;
-                const included = shelf.some((d) => d.url === x.url);
-                return (
-                  <article key={x.url}>
-                    <strong>{x.name}</strong>
-                    <a href={x.url} target="_blank" rel="noreferrer">
-                      角色详情 ↗
-                    </a>
-                    <button
-                      type="button"
-                      className="ghost"
-                      disabled={included}
-                      onClick={() => {
-                        try {
-                          store([card, ...shelf]);
-                        } catch {
-                          setError('收藏失败，请检查存储空间。');
-                        }
-                      }}
-                    >
-                      {included ? '已收藏' : '收藏网址'}
-                    </button>
-                  </article>
-                );
-              })}
-          </div>
-          {error && <p role="alert">{error}</p>}
+          <TranslatorPanel config={providers}>
+            <div className="shelf-actions">
+              <input
+                type="search"
+                aria-label="筛选 TavernCard"
+                placeholder="按角色名筛选"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+              />
+              <button type="button" className="ghost" onClick={showArchive}>
+                收藏与导入
+              </button>
+            </div>
+            <p className="hint">探索页索引 · 2026-12-14 · 原站限制内嵌。可在此收藏，详情在新窗口打开。</p>
+            <div className="tc-index">
+              {tavernIndex
+                .filter((x) => x.name.toLowerCase().includes(filter.trim().toLowerCase()))
+                .map((x) => {
+                  const card = pageCard(x.url, x.name);
+                  if (!card) return null;
+                  const included = shelf.some((d) => d.url === x.url);
+                  return (
+                    <article key={x.url}>
+                      <strong>
+                        <Translated text={x.name} />
+                      </strong>
+                      <a href={x.url} target="_blank" rel="noreferrer">
+                        角色详情 ↗
+                      </a>
+                      <button
+                        type="button"
+                        className="ghost"
+                        disabled={included}
+                        onClick={() => {
+                          try {
+                            store([card, ...shelf]);
+                          } catch {
+                            setError('收藏失败，请检查存储空间。');
+                          }
+                        }}
+                      >
+                        {included ? '已收藏' : '收藏网址'}
+                      </button>
+                    </article>
+                  );
+                })}
+            </div>
+            {error && <p role="alert">{error}</p>}
+          </TranslatorPanel>
         </section>
       )}
       {source === 'Chub AI' && (opening || openingError) && (
         <div className="shelf-actions">
-          <span role="status">{opening ? '正在载入 Chub AI 角色目录…' : '暂时无法读取 Chub AI 目录。'}</span>
+          <span role="status">
+            {opening ? '正在载入 Chub AI 角色目录…' : '暂时无法读取 Chub AI 目录。加载成功后可点「整页译为中文」。'}
+          </span>
           {openingError && (
             <button type="button" onClick={() => switchSource('Chub AI')}>
               重试
@@ -578,7 +590,7 @@ function BrowserSession({
           aria-expanded={tools}
           onClick={() => setTools(!tools)}
         >
-          {tools ? '收起工具' : '翻译与浏览工具'}
+          {tools ? '收起工具' : '更多浏览工具'}
         </button>
         <TranslatorPanel
           config={providers}

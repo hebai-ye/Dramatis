@@ -1715,11 +1715,42 @@ html[data-theme="tavern"] .app.has-bg {
   border-radius: 14px;
   background: white;
 }
-.browser-simple .page-translator > :not(.web-notice) {
+.browser-simple .page-translator > :is(.tab-strip, .web-nav) {
   display: none;
 }
-.browser-simple .page-translator:not(:has(.web-notice)) {
-  display: none;
+.discovery .page-translator > .shelf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.discovery .page-translator > .shelf-actions > button:first-child {
+  min-height: 44px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+.discovery .page-translator > .shelf-actions > select {
+  min-width: 0;
+  flex: 1 1 98px;
+  max-width: 145px;
+}
+.discovery .page-translator > small {
+  display: block;
+  max-height: none;
+  overflow: visible;
+  line-height: 1.4;
+}
+.embedded-tavern .translate-guide {
+  margin: 6px 0;
+  padding: 8px 12px;
+  background: var(--panel);
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+}
+.translate-guide summary {
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
 }
 .tc-index {
   display: grid;

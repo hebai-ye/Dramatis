@@ -86,7 +86,7 @@ function render(
       busy: false,
       ready: true,
       archived: false,
-        onSend,
+      onSend,
       bridge,
       onStop: vi.fn(),
       onRegenerate: vi.fn(),

@@ -1,12 +1,10 @@
 import {
   applyConsolidation,
   applyTurnAnalysis,
-  buildAffectMessages,
   buildChapterSummaryMessages,
   buildConsolidationPrompt,
   buildExtractionMessages,
   buildSceneSummaryMessages,
-  buildTurnAnalysisMessages,
   type ConversationId,
   captureTurnAnalysis,
   chapterCandidates,
@@ -36,10 +34,7 @@ import { withCrossTabLockIfAvailable } from './sync-queue';
 import { pickRunnable } from './task-queue';
 
 /**
- * 一轮结束后要做的分析：记录记忆 + 推演状态，**合并成一次调用**（P1-9 批量合并）。
- *
- * 原来固定两次（抽取一次、推演一次），合并省下的那一格正好给 P1-6 的意图调用，
- * 总额仍是「每回合额外调用 ≤ 2」。
+ * 一轮结束后要做的分析：仅提取记忆。
  */
 export const TURN_ANALYSIS_TASK_KIND = 'turn.analyze';
 /** 场景场记（P1-5 的场景层）：把攒够的几轮压成一段。 */
@@ -135,7 +130,7 @@ function makeProvider(config: BackgroundProviderConfig): ModelProvider {
     baseUrl: config.baseUrl,
     apiKey: config.apiKey,
     model: config.model,
-    // 后台任务也要算得清成本：抽取与推演是每回合固定两次调用
+    // 后台任务也要算得清成本：记录记忆抽取的实际用量
     includeUsage: true,
   });
 }
@@ -143,7 +138,7 @@ function makeProvider(config: BackgroundProviderConfig): ModelProvider {
 /**
  * 后台任务工作线程（ROADMAP P1-9）。
  *
- * 抽取与状态推演都走同一个队列，而不是各自起一套定时器：
+ * 记忆与摘要都走同一个队列，而不是各自起一套定时器：
  * 队列是幂等且可恢复的，页面被浏览器回收后下次打开会接着做；
  * 所有后台开销也只在这一个地方发生，便于统计与控制。
  *
@@ -187,58 +182,6 @@ export function useBackgroundWorker(options: {
     [db],
   );
 
-  /**
-   * 一轮结束后的分析：一份提示词同时拿到「记忆」与「状态变化」（P1-9 批量合并）。
-   *
-   * 合并的前提是两件事吃同一批消息、同一批在场角色，所以不损失信息；
-   * 省下来的调用额度给 P1-6 的意图调用。解析层宽容，模型偶尔只写一半也不会整轮作废。
-   */
-  const runTurnAnalysis = useCallback(
-    async (payload: TurnTaskPayload, config: BackgroundProviderConfig, lease: TaskLease): Promise<TaskOutcome> => {
-      if (!db) return { called: false, usage: null };
-      const context = await loadTurn(payload, lease);
-      if (!context)
-        return { called: false, usage: null, notice: '这轮任务的消息、归属或执行令牌已失效，未调用模型或写入旧结果。' };
-
-      const completion = await collectCompletionWithTools(
-        makeProvider(config),
-        buildTurnAnalysisMessages({
-          scene: context.scene,
-          cast: context.participants,
-          playerName: context.room.playerName,
-          messages: context.messages,
-        }),
-        { temperature: 0.2 },
-      );
-
-      try {
-        const result = await applyTurnAnalysis({
-          repository: db.repository,
-          ...payload,
-          worldTime: context.scene?.worldTime ?? '',
-          participants: context.participants,
-          raw: completion.text,
-          source: context.source,
-          mode: 'combined',
-        });
-        return {
-          called: true,
-          usage: completion.usage,
-          ...(result.legacyPreserved ? { notice: '这轮有无法核验的旧分析记录，已保留角色状态，未重复累加。' } : {}),
-        };
-      } catch (error) {
-        // The model call already happened. Record its usage outside the transaction before reporting failure.
-        return {
-          called: true,
-          usage: completion.usage,
-          failure: error instanceof Error ? error : new Error(String(error)),
-        };
-      }
-    },
-    [db, loadTurn],
-  );
-
-  /** 旧任务类型：老库队列里可能还排着（抽取、推演各一次）。 */
   const runMemoryExtraction = useCallback(
     async (payload: TurnTaskPayload, config: BackgroundProviderConfig, lease: TaskLease): Promise<TaskOutcome> => {
       if (!db) return { called: false, usage: null };
@@ -269,51 +212,7 @@ export function useBackgroundWorker(options: {
         return {
           called: true,
           usage: completion.usage,
-          ...(result.legacyPreserved ? { notice: '这轮有无法核验的旧分析记录，已保留角色状态，未重复累加。' } : {}),
-        };
-      } catch (error) {
-        // The model call already happened. Record its usage outside the transaction before reporting failure.
-        return {
-          called: true,
-          usage: completion.usage,
-          failure: error instanceof Error ? error : new Error(String(error)),
-        };
-      }
-    },
-    [db, loadTurn],
-  );
-
-  const runAffectUpdate = useCallback(
-    async (payload: TurnTaskPayload, config: BackgroundProviderConfig, lease: TaskLease): Promise<TaskOutcome> => {
-      if (!db) return { called: false, usage: null };
-      const context = await loadTurn(payload, lease);
-      if (!context)
-        return { called: false, usage: null, notice: '这轮任务的消息、归属或执行令牌已失效，未调用模型或写入旧结果。' };
-
-      const completion = await collectCompletionWithTools(
-        makeProvider(config),
-        buildAffectMessages({
-          cast: context.participants,
-          playerName: context.room.playerName,
-          messages: context.messages,
-        }),
-        { temperature: 0.2 },
-      );
-
-      try {
-        const result = await applyTurnAnalysis({
-          repository: db.repository,
-          ...payload,
-          worldTime: context.scene?.worldTime ?? '',
-          participants: context.participants,
-          raw: completion.text,
-          source: context.source,
-          mode: 'affect',
-        });
-        return {
-          called: true,
-          usage: completion.usage,
-          ...(result.legacyPreserved ? { notice: '这轮有无法核验的旧分析记录，已保留角色状态，未重复累加。' } : {}),
+          ...(result.legacyPreserved ? { notice: '这轮有无法核验的旧分析记录，已保留原记录。' } : {}),
         };
       } catch (error) {
         // The model call already happened. Record its usage outside the transaction before reporting failure.
@@ -578,6 +477,11 @@ export function useBackgroundWorker(options: {
         }
 
         try {
+          // 旧版独立状态任务直接结清，无需调用模型。
+          if (task.kind === AFFECT_TASK_KIND) {
+            await settleBackgroundTask(db.store, lease);
+            continue;
+          }
           /**
            * 熔断检查（P1-9）：每次都拿**最新**的账单与这个世界的上限重算一遍，
            * 而不是用界面渲染时算出来的状态——队列可能积压，界面也可能还没刷新。
@@ -599,12 +503,8 @@ export function useBackgroundWorker(options: {
           }
 
           let outcome: TaskOutcome = { called: false, usage: null };
-          if (task.kind === TURN_ANALYSIS_TASK_KIND) {
-            outcome = await runTurnAnalysis(payload, config, lease);
-          } else if (task.kind === MEMORY_TASK_KIND) {
+          if (task.kind === TURN_ANALYSIS_TASK_KIND || task.kind === MEMORY_TASK_KIND) {
             outcome = await runMemoryExtraction(payload, config, lease);
-          } else if (task.kind === AFFECT_TASK_KIND) {
-            outcome = await runAffectUpdate(payload, config, lease);
           } else if (task.kind === SCENE_SUMMARY_TASK_KIND) {
             outcome = await runSceneSummary(task.payload as SummaryTaskPayload, config);
           } else if (task.kind === CHAPTER_SUMMARY_TASK_KIND) {
@@ -650,15 +550,7 @@ export function useBackgroundWorker(options: {
         }
       }
     },
-    [
-      enqueueChapterIfReady,
-      runAffectUpdate,
-      runChapterSummary,
-      runMemoryExtraction,
-      runMemoryConsolidation,
-      runSceneSummary,
-      runTurnAnalysis,
-    ],
+    [enqueueChapterIfReady, runChapterSummary, runMemoryExtraction, runMemoryConsolidation, runSceneSummary],
   );
 
   const drain = useCallback(async () => {

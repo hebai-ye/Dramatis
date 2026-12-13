@@ -17,6 +17,9 @@ describe('顺序 89：默认系统提示（系统预设）', () => {
     expect(DEFAULT_CARD_SYSTEM_PROMPT).toContain('疑问句');
     expect(DEFAULT_CARD_SYSTEM_PROMPT).toContain('五感');
     expect(DEFAULT_CARD_SYSTEM_PROMPT).toContain('禁止事项');
+    expect(DEFAULT_CARD_SYSTEM_PROMPT).toContain('只写本轮指定角色的下一条回应');
+    expect(DEFAULT_CARD_SYSTEM_PROMPT).not.toContain('每个角色的动作与对白分开成段');
+    expect(DEFAULT_CARD_SYSTEM_PROMPT).not.toContain('总是大胆推进');
   });
 
   it('用引擎的写法交代格式，而不是预设原文的括号 + 双引号', () => {

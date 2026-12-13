@@ -61,6 +61,9 @@ interface Props {
   onBridgeCancel?: () => void;
   error?: string | null;
 }
+const PAIR_BRIEF =
+  '请根据下面的想法，分别起草一张角色卡和一本配套世界书。让角色有自己的生活、说话习惯和边界，用日常对话中的具体称呼触发相关条目。\n';
+
 function SideChatImpl({
   conversation,
   messages,
@@ -219,6 +222,7 @@ function SideChatImpl({
     !handedOver &&
     !(currentRun?.messageId && messages.some((m) => m.id === currentRun.messageId)) &&
     (busy || streamText !== '' || streamProgress !== '' || currentRun !== null);
+  const paired = input.startsWith(PAIR_BRIEF);
   const composer = (
     <Composer
       value={input}
@@ -235,7 +239,29 @@ function SideChatImpl({
       onSend={submit}
       onStop={onStop}
       placeholder={archived ? '已归档的对话不能再说话' : coarsePointer ? '想创作什么？' : '想创作什么？（Enter 发送）'}
-      tools={<span className="composer-location">{conversation.title}</span>}
+      tools={
+        <>
+          <button
+            type="button"
+            className="composer-chip"
+            aria-pressed={paired}
+            disabled={busy || archived || !ready || bridge !== null || needsInspection}
+            onClick={() => {
+              setInput(paired ? input.slice(PAIR_BRIEF.length) : PAIR_BRIEF + input);
+              requestAnimationFrame(() => {
+                const node = inputRef.current;
+                if (node) {
+                  node.focus();
+                  node.setSelectionRange(node.value.length, node.value.length);
+                }
+              });
+            }}
+          >
+            {paired ? '取消成套创作' : '角色＋世界书'}
+          </button>
+          <span className="composer-location">{conversation.title}</span>
+        </>
+      }
     />
   );
   return (
@@ -246,7 +272,7 @@ function SideChatImpl({
             <strong>世界管理员</strong>
           </div>
           {messages.length === 0 && streamText === '' && !busy ? (
-            <p className="hint">例如：起草一个酒馆老板，再补一段旧城设定。</p>
+            <p className="hint">试试「角色＋世界书」，再写下你的想法。两份草稿可以分别采纳。</p>
           ) : null}
           {messages.map((message) => {
             const run = processScope ? adminProcessStore.get(processScope, { messageId: message.id }) : null;

@@ -2,6 +2,7 @@ import type { Conversation, ConversationId } from '@dramatis/core';
 import type { AppearanceApi } from '../lib/appearance';
 import type { ProvidersApi } from '../lib/providers';
 import type { StorageApi } from '../lib/storage';
+import { AdultPreference } from './AdultPreference';
 import { useDialogActions } from './DialogShell';
 import { IconArchive, IconDatabase, IconSettings, IconSliders } from './Icons';
 import { LazyPanel } from './LazyPanel';
@@ -69,6 +70,7 @@ export function SettingsDialog(props: Props) {
             <span className="hint">{hint}</span>
           </button>
         ))}
+        <AdultPreference />
       </nav>
       <div className="settings-content">
         {props.category === 'model' ? (

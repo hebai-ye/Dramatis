@@ -3,7 +3,7 @@ import { cardId, instanceId, newId, nowIso, roomId } from '../model/ids.js';
 import { type CharacterInstance, neutralTraits, type Presence } from '../model/instance.js';
 import type { IntentPlanEntry } from './intent-plan.js';
 import { scheduleSpeakers } from './scheduler.js';
-import { directAddressees, selectTurnSpeakers } from './turn-speakers.js';
+import { directAddressees, lastVoice, selectTurnSpeakers } from './turn-speakers.js';
 
 function actor(name: string, presence: Presence = 'onstage'): CharacterInstance {
   const now = nowIso();
@@ -29,6 +29,7 @@ function select(input: {
   plan: IntentPlanEntry[] | null;
   max?: 1 | 2 | 3;
   actionsOnly?: boolean;
+  previous?: CharacterInstance;
 }) {
   const schedule = scheduleSpeakers({
     playerInput: input.text,
@@ -40,6 +41,7 @@ function select(input: {
   return selectTurnSpeakers({
     playerInput: input.text,
     eligibleCast: input.cast,
+    previousSpeakerId: input.previous?.id ?? null,
     schedule,
     plan: input.plan,
     maxSpeakers: input.max ?? 2,
@@ -159,4 +161,19 @@ describe('抢话与人数上限', () => {
     if (result.kind !== 'ready') return;
     expect(result.speakers.map((speaker) => speaker.instance.id)).toEqual([c.id, a.id]);
   });
+});
+
+it('同一轮末尾的动作不抢走追问，上一轮整轮沉默不会向前跳找', () => {
+  const a = actor('阿青'),
+    b = actor('陈九');
+  const speech = { role: 'character' as const, content: '我到过那里。', speakerInstanceId: a.id, turnId: 't' };
+  const action = { ...speech, content: '# 向窗外望去。', speakerInstanceId: b.id };
+  expect(lastVoice([speech, action])).toBe(a.id);
+  expect(lastVoice([speech, { ...action, turnId: 'next' }])).toBeNull();
+  const ask = (text: string) =>
+    select({ text, cast: [a, b], previous: a, plan: [{ name: '陈九', intent: '接话', mode: 'cut_in' }] }).speakers;
+  for (const text of ['然后呢？', '你刚才说的是什么意思？', '为什么？'])
+    expect(ask(text)).toMatchObject([{ instance: { id: a.id }, source: 'follow-up', intent: null }]);
+  for (const text of ['@陈九 你说呢？', '你们怎么看？', '你刚才和陈九说了什么？'])
+    expect(ask(text)[0]?.instance.id).toBe(b.id);
 });

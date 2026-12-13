@@ -1,9 +1,15 @@
 import { buildWorldArchive, importWorldArchive, type Message, type RoomId, speakerLimitOf } from '@dramatis/core';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DramatisDb } from '../lib/db';
 import type { SessionApi } from '../lib/session';
+import { LazyPanel } from './LazyPanel';
+
+const loadLibrary = () => import('./StoryLibrary');
 
 type Props = {
+  insert: (text: string) => void;
+  draft: string;
+  jump: (id: Message['id']) => void;
   locate: (turn: string) => void;
   openWorld: (id: RoomId) => void;
   navigate: (action: () => Promise<void>) => Promise<boolean>;
@@ -18,6 +24,7 @@ export function StoryTools(props: Props) {
   const { session, db, disabled, manual } = props;
   const { world, scene, conversation, messages, instances, memories, chapters } = session;
   const dialog = useRef<HTMLDialogElement>(null);
+  const [visited, setVisited] = useState(false);
   const [immersive, setImmersive] = useState(false);
   useEffect(() => {
     if (!immersive) return;
@@ -56,10 +63,32 @@ export function StoryTools(props: Props) {
       cancel();
     };
   }, []);
+  const favorites = useMemo(
+    () => messages.flatMap((m) => (m.favoriteReplies ?? []).map((text) => ({ m, text }))),
+    [messages],
+  );
+  const recent = useMemo(
+    () =>
+      memories
+        .filter(
+          (m) => m.conversationId === conversation?.id && m.observerId === null && !m.deletedAt && !m.supersededBy,
+        )
+        .slice(-3),
+    [memories, conversation?.id],
+  );
+  const recap = useMemo(() => {
+    const summary = chapters.at(-1)?.summary;
+    if (summary) return summary;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m?.role === 'character' || m?.role === 'narration') return m.content;
+    }
+    return undefined;
+  }, [chapters, messages]);
   if (!world || !conversation || !scene) return null;
   const last = messages.at(-1);
   const related = session.worlds.filter((x) => x.id === world.branchParentId || x.branchParentId === world.id);
-  const favorites = messages.flatMap((m) => (m.favoriteReplies ?? []).map((text) => ({ m, text })));
+
   async function star(m: Message, text: string) {
     setSaving(true);
     setError('');
@@ -133,12 +162,6 @@ export function StoryTools(props: Props) {
       setRemaining(0);
     }
   }
-  const recent = memories.filter(
-    (m) => m.conversationId === conversation.id && m.observerId === null && !m.deletedAt && !m.supersededBy,
-  );
-  const recap =
-    chapters.at(-1)?.summary ??
-    messages.filter((x) => x.role === 'character' || x.role === 'narration').at(-1)?.content;
   return (
     <>
       <button
@@ -154,6 +177,7 @@ export function StoryTools(props: Props) {
             setImmersive(false);
           } else {
             setError('');
+            setVisited(true);
             dialog.current?.showModal();
           }
         }}
@@ -184,6 +208,25 @@ export function StoryTools(props: Props) {
         >
           沉浸阅读
         </button>
+        {visited && (
+          <LazyPanel
+            load={loadLibrary}
+            label="对话工具"
+            panelProps={{
+              session,
+              db,
+              draft: props.draft,
+              insert: (text: string) => {
+                dialog.current?.close();
+                props.insert(text);
+              },
+              jump: (id: Message['id']) => {
+                dialog.current?.close();
+                props.jump(id);
+              },
+            }}
+          />
+        )}
         <details open>
           <summary>旁观与导演</summary>
           <input
@@ -210,25 +253,14 @@ export function StoryTools(props: Props) {
           <summary>在场与回顾</summary>
           {instances
             .filter((x) => scene.cast.includes(x.id))
-            .map((x) => {
-              const r = x.relationships.find((y) => y.target === 'player');
-              return (
-                <div key={x.id}>
-                  <strong>{x.displayName}</strong> ·{' '}
-                  {x.affect.valence > 0.2 ? '愉快' : x.affect.valence < -0.2 ? '低落' : '平静'}
-                  {x.affect.arousal > 0.65 ? '，情绪强烈' : ''}
-                  {r && (
-                    <p>
-                      对你 · 信任 {Math.round(r.trust * 100)}　亲近 {Math.round(r.affinity * 100)}　紧张{' '}
-                      {Math.round(r.tension * 100)}
-                    </p>
-                  )}
-                </div>
-              );
-            })}
+            .map((x) => (
+              <div key={x.id}>
+                <strong>{x.displayName}</strong>
+              </div>
+            ))}
           <h4>{chapters.length ? '最近章节' : '最近进展'}</h4>
           <p>{recap ?? '尚无剧情'}</p>
-          {recent.slice(-3).map((m) => (
+          {recent.map((m) => (
             <p key={m.id}>
               {m.summary}
               {m.sourceTurnIds[0] && (
@@ -259,6 +291,15 @@ export function StoryTools(props: Props) {
             <div key={m.id + text}>
               <strong>{m.speakerName}</strong>
               <p>{text}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  dialog.current?.close();
+                  props.jump(m.id);
+                }}
+              >
+                {text === m.content ? '跳到原句' : '查看当前版本'}
+              </button>
               <button type="button" disabled={saving} onClick={() => void star(m, text)}>
                 移除
               </button>

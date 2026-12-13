@@ -161,7 +161,8 @@ describe('多人导演计划', () => {
       maxSpeakers: 2,
     });
     const body = built.map((message) => message.content).join('\n');
-    expect(body).toContain('C1｜秦娘｜上一条意图：等待回答｜激动程度：0.45');
+    expect(body).toContain('C1｜秦娘｜上一条意图：等待回答');
+    expect(body).not.toContain('激动程度');
     expect(body).toContain('本轮最多参与人数：2');
     expect(body).toContain('本轮回复形式：只许动作');
     expect(body).toContain('speakers 至少给一项');

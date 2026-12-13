@@ -5,7 +5,6 @@ import {
   createPersona,
   createWorldFromCard,
   invalidateTurnAnalysis,
-  PLAYER,
   Repository,
   StaleTurnAnalysisError,
 } from '@dramatis/core';
@@ -54,20 +53,23 @@ describe('B16 pasted analysis source binding', () => {
     const bridge = await prepareBridgeAnalysis(f.repository, f.scope, f.accountKey);
     expect(bridge).toMatchObject({ stage: 'analysis', turnId: f.scope.turnId });
     expect(bridge.prompt).toContain('原始桥接回复');
+    expect(bridge.prompt).not.toMatch(/deltaValence|deltaArousal|affinity/);
     expect(bridge.analysisBinding).toMatchObject({ scope: f.scope, accountKey: f.accountKey, generation: 'initial' });
     expect(bridge.analysisBinding.revision).toMatch(/^[a-f0-9]{64}$/);
     expect(bridge.analysisBinding).not.toHaveProperty('snapshot');
   });
 
-  it('accepts an unchanged binding after JSON/session restoration and applies effects only once', async () => {
+  it('accepts an unchanged binding after JSON/session restoration and ignores legacy scores while keeping memories', async () => {
     const f = await fixture();
     const prepared = await prepareBridgeAnalysis(f.repository, f.scope, f.accountKey);
     const bridge = JSON.parse(JSON.stringify(prepared));
     const input = { repository: f.repository, bridge, current: f.scope, accountKey: f.accountKey, raw };
-    expect((await applyBridgeAnalysis(input)).updates).toBe(1);
+    const before = (await f.repository.listInstances(f.scope.roomId))[0];
+    expect(await applyBridgeAnalysis(input)).toMatchObject({ memories: 2, updates: 0 });
     expect((await applyBridgeAnalysis(input)).updates).toBe(0);
     const instance = (await f.repository.listInstances(f.scope.roomId))[0];
-    expect(instance?.relationships.find((edge) => edge.target === PLAYER)?.trust).toBeCloseTo(0.1);
+    expect(instance?.relationships).toEqual(before?.relationships);
+    expect(instance?.affect).toEqual(before?.affect);
   });
 
   it.each(['roomId', 'conversationId', 'sceneId'] as const)(

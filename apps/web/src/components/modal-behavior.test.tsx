@@ -532,9 +532,7 @@ describe('dialog consumers', () => {
         renamed.push(name);
       },
       onSetPresence() {},
-      onSetRelationship() {},
       onRemove() {},
-      async onRevertChange() {},
     };
     let tree = render(() => CastDetail(props));
     const input = nodes(tree.props.head as ReactNode).find((node) => node.type === 'input');

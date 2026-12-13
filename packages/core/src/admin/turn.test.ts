@@ -135,6 +135,9 @@ describe('buildAdminMessages', () => {
 
     const joined = messages.map((message) => message.content).join('\n');
     expect(joined).toContain('世界管理员');
+    expect(joined).toContain('独立于玩家的目标');
+    expect(joined).toContain('放松和受压');
+    expect(joined).toContain('具体称呼能命中对应条目');
     expect(joined).toContain('upsert_character_card');
     expect(joined).toContain(card.id);
     expect(messages.at(-1)?.content).toBe('帮我建一个酒馆老板');

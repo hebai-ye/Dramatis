@@ -274,7 +274,6 @@ function mainProps(onEdit: (id: Message['id'], content: string) => Promise<void>
     onEdit,
     onDelete: () => {},
     onChangeModes: () => {},
-    unlimitedPrompt: '',
     onOpenScene: () => {},
     onDropInstance: () => {},
     onReassign: () => {},

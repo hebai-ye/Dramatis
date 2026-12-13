@@ -1,9 +1,35 @@
 import type { InstanceId } from '../model/ids.js';
 import type { CharacterInstance } from '../model/instance.js';
+import type { Message } from '../model/message.js';
+import { hasSpeech } from '../render/segments.js';
 import { type IntentMode, type IntentPlanEntry, pickPlannedSpeakers } from './intent-plan.js';
 import type { ScheduleResult } from './scheduler.js';
 
-export type TurnSpeakerSource = 'addressed' | 'planned' | 'rule';
+export type TurnSpeakerSource = 'addressed' | 'planned' | 'rule' | 'follow-up';
+
+/** 只认最近一轮真正开口的角色。动作、换场和整轮沉默不能把更早的发言人带进下一轮。 */
+export function lastVoice(
+  history: readonly Pick<Message, 'role' | 'content' | 'speakerInstanceId' | 'turnId'>[],
+): InstanceId | null {
+  const turn = history.at(-1)?.turnId;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const item = history[i];
+    if (!item || item.turnId !== turn) break;
+    if (item.role === 'character' && hasSpeech(item.content)) return item.speakerInstanceId;
+  }
+  return null;
+}
+
+function followsLast(text: string, cast: readonly CharacterInstance[]): boolean {
+  const line = text.trim();
+  if (/你们|您们|各位|大家|诸位|所有人|谁来|@|[「“#]/u.test(line)) return false;
+  if (cast.some((c) => c.displayName.trim() && line.includes(c.displayName.trim()))) return false;
+  return (
+    /^(?:那|所以|可是|可|但是)?[，, ]*(?:你|您)(?:刚才|刚刚|方才|是说|说的|还记得|为什么|怎么|能再说|接着说|继续说|的意思)/u.test(
+      line,
+    ) || /^(?:然后呢|后来呢|为什么|什么意思|怎么说|再说一遍|说下去|接着说|你呢|您呢)[呢啊呀吗？?。！!…]*$/u.test(line)
+  );
+}
 
 export interface SelectedTurnSpeaker {
   instance: CharacterInstance;
@@ -79,6 +105,7 @@ export function selectTurnSpeakers(input: {
   plan: readonly IntentPlanEntry[] | null;
   maxSpeakers: 1 | 2 | 3;
   actionsOnly: boolean;
+  previousSpeakerId?: InstanceId | null;
 }): TurnSpeakerSelection {
   const eligible = input.eligibleCast.filter(
     (instance) => instance.presence === 'onstage' && instance.deletedAt === null,
@@ -114,6 +141,25 @@ export function selectTurnSpeakers(input: {
     });
   }
 
+  // 明确的单人追问优先于导演的轮换建议。绝不把另一人的计划移给他。
+  if (!addressed.length && input.previousSpeakerId && !input.actionsOnly && followsLast(input.playerInput, eligible)) {
+    const previous = eligible.find((c) => c.id === input.previousSpeakerId);
+    if (previous) {
+      const suggestion = planned.get(previous.id);
+      return {
+        kind: 'ready',
+        rejectedPlanEntries,
+        speakers: [
+          {
+            instance: previous,
+            source: 'follow-up',
+            mode: 'reply',
+            intent: suggestion?.mode === 'reply' ? suggestion.intent : null,
+          },
+        ],
+      };
+    }
+  }
   const remaining = [...planned.values()]
     .filter((item) => !addressed.includes(item.instance.id))
     .sort((a, b) => Number(b.mode === 'cut_in') - Number(a.mode === 'cut_in') || a.index - b.index);

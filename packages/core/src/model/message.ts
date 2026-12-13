@@ -58,6 +58,8 @@ export type ReplyVariant = Pick<Message, 'content' | 'intent' | 'intentSource' |
 
 export interface Message {
   favoriteReplies?: string[];
+  /** 玩家标注的伏笔，随原消息复制到分支，不加入角色上下文。 */
+  plotThread?: { title: string; source: string; resolved: boolean };
   /** 当前版本始终在消息本身，备选版本不进入历史与记忆。 */
   alternatives?: { before: ReplyVariant[]; after: ReplyVariant[] };
   id: MessageId;

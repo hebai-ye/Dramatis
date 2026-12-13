@@ -205,7 +205,7 @@ describe('assemblePrompt', () => {
     const system = prompt.messages[0]?.content ?? '';
     expect(system).toContain('酒馆的老板');
     expect(system).toContain('爽朗健谈');
-    expect(system).toContain('信任 +0.40');
+    expect(system).not.toContain('对玩家的态度');
   });
 
   it('默认系统提示就是内置的那份；调用方可以用 options.systemPrompt 覆盖', () => {
@@ -763,7 +763,7 @@ describe('assemblePrompt / 多角色场景', () => {
     expect(system).toContain('Bob（在场但一直没说话）');
   });
 
-  it('多人同场时历史消息标出说话人，单人时不标', () => {
+  it('角色离场后仍保留历史归属，不能把别人的发言当作自己的输出', () => {
     const { card, instance, room, scene } = fixtures();
     const bob = makeInstance(room, card, 'Bob');
     const said = line(room, scene, bob, '今晚的雨真大', [instance.id, bob.id]);
@@ -796,7 +796,9 @@ describe('assemblePrompt / 多角色场景', () => {
     });
     const soloText = solo.messages.map((message) => message.content).join('\n');
     expect(soloText).toContain('今晚的雨真大');
-    expect(soloText).not.toContain('【Bob】');
+    expect(soloText).toContain('【Bob】');
+    for (const result of [solo, group])
+      expect(result.messages.find((m) => m.content.includes('今晚的雨真大'))?.role).toBe('user');
   });
 
   it('指令提醒不要替其他在场角色发言', () => {
@@ -843,7 +845,7 @@ describe('assemblePrompt / 多角色场景', () => {
     });
 
     const messages = prompt.messages;
-    expect(messages.at(-1)?.content).toBe('【Alice】欢迎光临');
+    expect(messages.at(-1)).toEqual({ role: 'user', content: '【Alice】欢迎光临' });
     expect(messages.filter((message) => message.content === '你们好')).toHaveLength(1);
   });
 
@@ -956,22 +958,18 @@ describe('assemblePrompt / 多角色场景', () => {
     expect(full.messages[0]?.content).not.toContain('本轮模式（场记）');
   });
 
-  it('顺序 89：新实例的初始好感真的进到提示词里（+0.40）', () => {
+  it('旧存档的情绪和好感数值不会改变角色收到的消息', () => {
     const { card, room, scene } = fixtures();
-    // 用建的实例而不是 fixture：这条要验的是「新角色一出场模型看到的是什么」
-    const fresh = createInstanceFor(card, room.id);
-
-    const prompt = assemblePrompt({
-      card,
-      instance: fresh,
-      room,
-      scene,
-      history: [],
-      playerInput: '你还在吗',
-      budget: baseBudget,
-    });
-
-    expect(prompt.messages[0]?.content).toContain('好感 +0.40');
+    const instance = createInstanceFor(card, room.id);
+    const input = { card, room, scene, instance, history: [], playerInput: '你还在吗', budget: baseBudget };
+    const prompt = assemblePrompt(input);
+    expect(prompt.messages[0]?.content).not.toMatch(/好感|当前情绪/);
+    const changed = {
+      ...instance,
+      affect: { ...instance.affect, valence: -1, arousal: 1 },
+      relationships: instance.relationships.map((edge) => ({ ...edge, affinity: -1, trust: -1 })),
+    };
+    expect(assemblePrompt({ ...input, instance: changed }).messages).toEqual(prompt.messages);
   });
 
   it('多人同场时交代清楚「名字前缀只是给你看的标记」', () => {
@@ -1071,11 +1069,12 @@ describe('回答长度与反重复（顺序 67e）', () => {
       room,
       scene,
       history: [],
-      playerInput: '继续',
+      playerInput: '晚安。',
       budget: baseBudget,
     });
 
     const system = prompt.messages[0]?.content ?? '';
+    expect(system).toContain('别强开新话题');
     expect(system).toContain('可以连着做几个不同的动作');
     expect(system).toContain('回答长度（标准）');
   });
@@ -1253,4 +1252,40 @@ describe('同轮后发言者的指令', () => {
     });
     expect(prompt.blocks.find((block) => block.id === 'instruction')?.content).toContain('只写动作与神态，不要开口');
   });
+});
+
+it('多轮发言以实例为准，换人时互换视角，旁白不占角色自己的历史', () => {
+  const { room, scene, instance: a, card } = fixtures();
+  const b = makeInstance(room, card, 'Bob');
+  const cast = [a, b],
+    ids = cast.map((c) => c.id);
+  const history = Array.from({ length: 24 }, (_, i) => ({
+    ...line(room, scene, i % 2 === 0 ? a : b, `第${i}句`, ids),
+    turnId: String(i),
+  }));
+  history.push({
+    ...line(room, scene, a, '开始下雨。', ids),
+    role: 'narration',
+    speakerInstanceId: null,
+    speakerName: '旁白',
+    content: '开始下雨。',
+  });
+  for (const instance of cast) {
+    const prompt = assemblePrompt({
+      room,
+      scene,
+      card,
+      instance,
+      cast,
+      history,
+      playerInput: '继续',
+      budget: baseBudget,
+    });
+    const lines = prompt.messages.filter((m) => m.role !== 'system').slice(0, -1);
+    expect(lines).toHaveLength(history.length);
+    expect(lines.at(-1)).toEqual({ role: 'user', content: '【旁白】开始下雨。' });
+    expect(lines.map((m) => m.role)).toEqual(
+      history.map((m) => (m.speakerInstanceId === instance.id ? 'assistant' : 'user')),
+    );
+  }
 });

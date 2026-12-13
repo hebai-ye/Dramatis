@@ -14,7 +14,6 @@ import {
   type Scene,
   type SignatureOwner,
   speakerLimitOf,
-  unlimitedModeOf,
 } from '@dramatis/core';
 import {
   type MouseEvent,
@@ -31,6 +30,7 @@ import { createPortal } from 'react-dom';
 import { BusyContext } from '../lib/busy-context';
 import { type ChatSend, useChatDraft } from '../lib/chat-draft';
 import { useChatViewportVisibility } from '../lib/chat-visibility';
+import { generationRound, replyTokenLimit } from '../lib/output-limit';
 import { countRender } from '../lib/render-count';
 import { isNearBottom } from '../lib/scroll';
 import { useCoarsePointer } from '../lib/viewport';
@@ -89,22 +89,14 @@ interface Props {
   draftScope?: string;
   onStop: () => void;
   onActor?: (id: InstanceId) => void;
-  storyTools?: React.ReactNode;
+  storyTools?: (insert: (text: string) => void, draft: string) => React.ReactNode;
   onSuggest?: (signal: AbortSignal) => Promise<string[]>;
   onRegenerate: (id: MessageId, option?: string | number) => void;
   onEdit: (id: MessageId, content: string) => void | Promise<void>;
   onDelete: (id: MessageId) => void;
   /** 改对话模式：传要改的那几个字段（对话级，落 `ConversationModes`）。 */
   onChangeModes: (patch: Partial<ConversationModes>) => void;
-  /**
-   * 无限制模式的正文（仓库里固定一份，所有对话共用；用户 2026-09-26 裁定，顺序 92）。
-   *
-   * 正文在 `apps/web/src/prompt/unlimited-preset.txt`，会被编译进公开可下载的 JS——这是
-   * 用户明确接受的取舍（早先版本为了保密把它挪进本机库，本批又搬了回来，来龙去脉写在
-   * `packages/core/src/prompt/unlimited.ts` 与 `apps/web/src/prompt/unlimitedPreset.ts`）。
-   * 这里只用它判断「配没配好」，不渲染正文、不给编辑口。
-   */
-  unlimitedPrompt: string;
+  bookTools?: React.ReactNode;
   onOpenScene: () => void;
   /** 从右栏把角色拖进来：进入当前场景。 */
   onDropInstance: (id: InstanceId) => void;
@@ -162,24 +154,6 @@ const MODE_OPTIONS: Array<{
     read: (modes) => historyPolicyOf(modes).mode === 'recap-aware',
     write: (checked) => ({ historyMode: checked ? 'recap-aware' : 'full' }),
   },
-  /*
-   * 无限制模式（用户 2026-09-25 点名；2026-09-26 追加「不可更改、不可阅读」，
-   * 同日又裁定「仓库里固定一份，所有对话共用」＝顺序 92）。
-   *
-   * 它替换了原来那个「高级系统提示 · 当前对话」输入框：提示词不再一条对话一份地手打，
-   * 而是**仓库里的一份固定正文**（`apps/web/src/prompt/unlimited-preset.txt`，
-   * 经 `prompt/unlimitedPreset.ts` 读成字符串）。这里只留一个**对话级**开关，与其它模式一致；
-   * 正文的编辑口、显示口、字数都不给（用户要求不可更改、不可阅读）。
-   *
-   * 正文为空（仓库里那份文件还没填）时开关照常显示，但不会改变提示词（下面会说明一句）。
-   */
-  {
-    key: 'unlimited',
-    label: '无限制模式',
-    note: '把内置的那段提示词整块加进这条对话的系统提示（不可丢弃，预算紧张时也不让位）',
-    read: (modes) => unlimitedModeOf(modes),
-    write: (checked) => ({ unlimited: checked }),
-  },
 ];
 
 /**
@@ -190,8 +164,8 @@ const MODE_OPTIONS: Array<{
  * 由提示词里的规则去管；缺省「标准」与老数据一致。
  */
 const REPLY_LENGTH_OPTIONS: Array<{ value: ReplyLength; label: string; note: string }> = [
-  { value: 'short', label: '偏短', note: '两三句、60 字以内，节奏快' },
-  { value: 'normal', label: '标准', note: '三到五句、150 字以内（默认）' },
+  { value: 'short', label: '偏短', note: '一到三句，60 字以内' },
+  { value: 'normal', label: '标准', note: '随对话节奏，150 字以内（默认）' },
   { value: 'long', label: '偏长', note: '可以写到 400 字，适合铺陈场景' },
 ];
 
@@ -284,7 +258,7 @@ function MainChatImpl({
   onEdit,
   onDelete,
   onChangeModes,
-  unlimitedPrompt,
+  bookTools,
   onOpenScene,
   onDropInstance,
   onReassign,
@@ -322,6 +296,7 @@ function MainChatImpl({
   const [editingId, setEditingId] = useState<MessageId | null>(null);
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const modeMenuId = useId();
+  const nextRound = modeMenuOpen ? generationRound(messages) : 0;
   const modeTriggerRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!modeMenuOpen) return;
@@ -333,14 +308,6 @@ function MainChatImpl({
     window.addEventListener('keydown', closeOnEscape);
     return () => window.removeEventListener('keydown', closeOnEscape);
   }, [modeMenuOpen, visibleRef]);
-  /**
-   * 无限制模式的正文是**仓库里固定的一份**（顺序 92），而且用户 2026-09-26 明说了两件事：
-   * 词已经设定好、**不可更改**；内容**不可阅读**。
-   *
-   * 所以这里既不留编辑框，也不显示正文，**连字数都不显示**——只说明配没配好。
-   * 装配那一侧由 `useTurnRunner` 直接取同一个常量，界面不参与。
-   */
-  const unlimitedReady = unlimitedPrompt.trim() !== '';
   /**
    * 旧版「高级系统提示 · 当前对话」（顺序 67e 的输入框）还留着内容的证据。
    *
@@ -762,7 +729,7 @@ function MainChatImpl({
         {archived ? (
           <div className="notice warn">
             <strong>这是一条已归档的对话</strong>
-            <p>情绪、关系与记忆已经回滚到它开始之前；这里只用于回顾，不能再接着说话。</p>
+            <p>记忆已经回滚到它开始之前；这里只用于回顾，不能再接着说话。</p>
           </div>
         ) : null}
 
@@ -962,7 +929,8 @@ function MainChatImpl({
         }
         tools={
           <>
-            {storyTools}
+            {bookTools}
+            {storyTools?.((text) => insertAtCursor(text, text.length), input)}
             {onSuggest && !manualMode && !archived && (
               <Inspiration
                 key={conversation.id + latest?.id}
@@ -1023,6 +991,12 @@ function MainChatImpl({
                   ))}
 
                   <p className="hint">回答长度</p>
+                  {!manualMode && (
+                    <p className="hint">
+                      下一轮为第 {nextRound} 轮，每位角色最多 {replyTokenLimit(nextRound)}{' '}
+                      token。实际可用量取决于剩余上下文和模型限制。
+                    </p>
+                  )}
                   {REPLY_LENGTH_OPTIONS.map((option) => (
                     <label key={option.value} className="mode-option">
                       <input
@@ -1038,22 +1012,6 @@ function MainChatImpl({
                       </span>
                     </label>
                   ))}
-
-                  {/*
-                    无限制模式的正文是**仓库里固定的一份**（顺序 92），用户 2026-09-26
-                    明确要求不可更改、不可阅读——所以这里不渲染正文、不显示字数、也不留
-                    编辑入口，只说明配没配好。正文由 `useTurnRunner` 直接取同一个常量注入装配。
-                  */}
-                  <p className="hint">
-                    无限制模式的提示词：
-                    {unlimitedReady
-                      ? '已随应用一起固定提供（正文不在此显示）。'
-                      : '尚未配置（应用里那份正文还是空的）。'}
-                  </p>
-
-                  {unlimitedModeOf(conversation.modes) && !unlimitedReady ? (
-                    <p className="hint">无限制模式已经打开，但提示词还是空的：现在它不会改变提示词。</p>
-                  ) : null}
 
                   {/*
                     旧版「高级系统提示」还有内容：说明它仍在生效，并给一个显式的清空入口。

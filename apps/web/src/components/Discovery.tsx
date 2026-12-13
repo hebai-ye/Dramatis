@@ -1,9 +1,13 @@
 import type { CardId, WorldBookId } from '@dramatis/core';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { adultArchive, useAdultEnabled } from '../lib/adult-content';
 import type { DramatisDb } from '../lib/db';
 import { activeDbName } from '../lib/db';
 import {
   type Catalog,
+  type ChubBoard,
+  chubOrders,
+  defaultBoard,
   downloadChub,
   downloadPage,
   fromFile,
@@ -13,6 +17,7 @@ import {
   searchChub,
 } from '../lib/discovery';
 import { type PageCard, pageCard, readShelf } from '../lib/page-archive';
+import { rankCharacters } from '../lib/recommend';
 import type { SessionApi } from '../lib/session';
 import type { TranslatorConfig } from '../lib/translation';
 import { useDialogActions } from './DialogShell';
@@ -20,8 +25,63 @@ import { PageShelf } from './PageShelf';
 import { ReaderTranslation, Translated, TranslatorPanel } from './TranslatorPanel';
 import { Trial } from './Trial';
 
-type CatalogPage = { hits: Hit[]; page: number; more: boolean; query: string; kind: Catalog };
+type CatalogPage = {
+  board?: ChubBoard;
+  single?: boolean;
+  hits: Hit[];
+  page: number;
+  more: boolean;
+  query: string;
+  kind: Catalog;
+};
+const topics: Record<string, string> = {
+  Fantasy: '奇幻',
+  'Slice of Life': '日常',
+  Romance: '恋爱',
+  'Sci-Fi': '科幻',
+  Adventure: '冒险',
+  Horror: '恐怖',
+  Mystery: '悬疑',
+  RPG: '角色扮演',
+  'World Building': '世界构建',
+};
 type Visit = { result: CatalogPage | null; scroll: number; stars?: boolean };
+type BrowserTab = {
+  id: number;
+  view: Visit;
+  past: Visit[];
+  future: Visit[];
+  query: string;
+  include: string;
+  exclude: string;
+  compact: boolean;
+  recommend: boolean;
+};
+const emptyTab = (id: number): BrowserTab => ({
+  id,
+  view: { result: null, scroll: 0 },
+  past: [],
+  future: [],
+  query: '',
+  include: '',
+  exclude: '',
+  compact: false,
+  recommend: false,
+});
+function tabName(page: CatalogPage | null) {
+  if (page?.single) return page.query;
+  if (!page) return '网页档案';
+  const { sort, topic } = page.board ?? defaultBoard;
+  return [
+    page.query || (page.kind === 'characters' ? '角色卡' : '世界书'),
+    Object.hasOwn(topics, topic) ? topics[topic] : topic,
+    page.board?.adultOnly ? '18+' : '',
+    sort === 'default' ? '' : chubOrders[sort],
+    page.page,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
 export interface Selection {
   cardIds: CardId[];
   bookIds: WorldBookId[];
@@ -37,7 +97,20 @@ interface Props {
   finish: (selection: Selection | null) => void;
 }
 
-export default function Discovery({ db, session, account, disabled, finish, providers }: Props) {
+export default function Discovery(props: Props) {
+  const allowAdult = useAdultEnabled(props.account);
+  // A revoked preference in another window must also clear history, previews and pending requests.
+  return <BrowserSession key={props.account + String(allowAdult)} {...props} allowAdult={allowAdult} />;
+}
+function BrowserSession({
+  db,
+  session,
+  account,
+  disabled,
+  finish,
+  providers,
+  allowAdult,
+}: Props & { allowAdult: boolean }) {
   const [collectionName, setCollectionName] = useState('');
   const [collections, setCollections] = useState<Collection[]>([]);
   useEffect(() => {
@@ -55,19 +128,35 @@ export default function Discovery({ db, session, account, disabled, finish, prov
     };
   }, [db]);
   const storageKey = `dramatis.webShelf.v1.${account}`;
-  const [shelf, setShelf] = useState(() => readShelf(storageKey));
-  const [draft, setDraft] = useState(false);
+  const [archive, setShelf] = useState(() => readShelf(storageKey));
+  const shelf = useMemo(
+    () => (allowAdult ? archive : archive.filter((card) => !adultArchive(card))),
+    [archive, allowAdult],
+  );
+  const [drafts, setDrafts] = useState<Record<number, boolean>>({});
+  const draft = Object.values(drafts).some(Boolean);
+  const [tabs, setTabs] = useState<BrowserTab[]>(() => [emptyTab(1)]);
+  const [tabId, setTabId] = useState(1);
+  const [sites, setSites] = useState<Record<number, string>>({});
+  const nextId = useRef(2);
+  const [recommend, setRecommend] = useState(false);
+  const [readerOrder, setReaderOrder] = useState<Hit[] | null>(null);
   const store = (cards: PageCard[]) => {
-    localStorage.setItem(storageKey, JSON.stringify(cards));
-    setShelf(cards);
+    const hidden = allowAdult ? [] : readShelf(storageKey).filter(adultArchive);
+    const merged = [...hidden, ...cards.filter((d) => !hidden.some((h) => h.url === d.url))];
+    localStorage.setItem(storageKey, JSON.stringify(merged));
+    setShelf(merged);
   };
   const root = useRef<HTMLDivElement>(null);
   const chosen = useRef<HTMLDetailsElement>(null);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<CatalogPage | null>(null);
+  const board = results?.board ?? defaultBoard;
   const tab = results?.kind ?? 'tavern';
   const [past, setPast] = useState<Visit[]>([]);
   const [future, setFuture] = useState<Visit[]>([]);
+  const [include, setInclude] = useState('');
+  const [exclude, setExclude] = useState('');
   const [compact, setCompact] = useState(false);
   const [onlyStars, setOnlyStars] = useState(false);
   const scroller = () => root.current?.closest<HTMLElement>('.modal-body');
@@ -76,6 +165,13 @@ export default function Discovery({ db, session, account, disabled, finish, prov
   const [visitId, setVisitId] = useState(0);
   useLayoutEffect(() => {
     if (!visitId) return;
+    const strip = root.current?.querySelector<HTMLElement>('.tab-scroll');
+    const current = strip?.querySelector<HTMLElement>('[aria-pressed=true]');
+    if (strip && current) {
+      const delta = current.getBoundingClientRect().left - strip.getBoundingClientRect().left;
+      if (delta < 0 || delta + current.offsetWidth > strip.clientWidth)
+        strip.scrollLeft += delta + (current.offsetWidth - strip.clientWidth) / 2;
+    }
     const node = root.current?.closest<HTMLElement>('.modal-body');
     if (node && pendingScroll.current !== null) node.scrollTop = pendingScroll.current;
     pendingScroll.current = null;
@@ -92,6 +188,36 @@ export default function Discovery({ db, session, account, disabled, finish, prov
     pendingScroll.current = next.scroll;
     setVisitId((i) => i + 1);
   }
+  function changeTab(target: BrowserTab, action: 'switch' | 'new' | 'close') {
+    if (locked) return;
+    const current: BrowserTab = {
+      id: tabId,
+      view: snapshot(),
+      past,
+      future,
+      query,
+      include,
+      exclude,
+      compact,
+      recommend,
+    };
+    const list = tabs.map((t) => (t.id === tabId ? current : t));
+    setTabs(action === 'new' ? [...list, target] : action === 'close' ? list.filter((t) => t.id !== tabId) : list);
+    setTabId(target.id);
+    setResults(target.view.result);
+    setOnlyStars(!!target.view.stars);
+    setPast(target.past);
+    setFuture(target.future);
+    setQuery(target.query);
+    setInclude(target.include);
+    setExclude(target.exclude);
+    setCompact(target.compact);
+    setRecommend(target.recommend);
+    setError('');
+    setStatus('');
+    pendingScroll.current = target.view.scroll;
+    setVisitId((v) => v + 1);
+  }
   function showChosen() {
     if (!chosen.current) return;
     chosen.current.open = true;
@@ -107,20 +233,36 @@ export default function Discovery({ db, session, account, disabled, finish, prov
   const reader = useRef<HTMLDialogElement>(null);
   const [index, setIndex] = useState<number | null>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
-  const shown =
-    results?.hits.filter((h) => !onlyStars || shelf.some((d) => d.url === pageCard(original(h))?.url)) ?? [];
-  const active = index === null ? undefined : shown[index];
+  const splitTags = (raw: string) =>
+    raw
+      .split(/[,，、]/)
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+  const wanted = splitTags(include);
+  const blocked = splitTags(exclude);
+  const filtered =
+    results?.hits.filter((h) => {
+      if (onlyStars && !shelf.some((d) => d.url === pageCard(original(h))?.url)) return false;
+      const tags = h.tags?.map((tag) => tag.toLowerCase()) ?? [];
+      return (!wanted.length || wanted.some((t) => tags.includes(t))) && !blocked.some((t) => tags.includes(t));
+    }) ?? [];
+  const ranked = recommend && tab === 'characters' ? rankCharacters(filtered, shelf, session.library.cards) : null;
+  const byId = new Map(filtered.map((h) => [h.id, h]));
+  const shown = ranked ? ranked.flatMap((r) => byId.get(r.id) ?? []) : filtered;
+  const order = readerOrder ?? shown;
+  const active = index === null ? undefined : order[index];
   function inspect(i: number) {
-    if (!shown[i]) return;
+    if (!order[i]) return;
+    if (!readerOrder) setReaderOrder(shown);
     setIndex(i);
     setStatus('');
     setError('');
     if (!reader.current?.open) reader.current?.showModal();
     if (reader.current) reader.current.scrollTop = 0;
   }
-  function bookmark(link: PageCard) {
+  function bookmark(link: PageCard, hit: Hit) {
     try {
-      store([link, ...shelf]);
+      store([{ ...link, ...(hit.adult ? { adult: true } : {}), tags: (hit.tags ?? []).slice(0, 50) }, ...shelf]);
       setError('');
       setStatus('已收藏网址。使用素材请加入清单后保存。');
     } catch {
@@ -175,12 +317,26 @@ export default function Discovery({ db, session, account, disabled, finish, prov
       setBusy('');
     }
   }
-  function search(page: number, kind: Catalog | 'tavern' = tab, term = query.trim()) {
+  function search(
+    page: number,
+    kind: Catalog | 'tavern' = tab,
+    term = query.trim(),
+    nextBoard = kind === tab ? board : defaultBoard,
+  ) {
     if (kind === 'tavern') return;
 
     void run('正在搜索…', async (signal) => {
-      const result = await searchChub(kind, term, page, signal);
-      if (!signal.aborted) visit({ result: { ...result, page, query: term, kind }, scroll: 0 });
+      const result = await searchChub(kind, term, page, signal, nextBoard, allowAdult);
+      if (!signal.aborted) {
+        if (
+          nextBoard.adultOnly !== board.adultOnly ||
+          nextBoard.sort !== board.sort ||
+          nextBoard.topic !== board.topic ||
+          kind !== tab
+        )
+          setRecommend(false);
+        visit({ result: { ...result, page, query: term, kind, board: nextBoard }, scroll: 0 });
+      }
     });
   }
   function add(incoming: Picked[]) {
@@ -191,7 +347,7 @@ export default function Discovery({ db, session, account, disabled, finish, prov
     setStatus(fresh.length ? `已加入清单：${fresh.map((p) => p.item.name).join('、')}` : '已在清单中。');
   }
   function fetchPick(kind: Catalog, id: number) {
-    void run('读取公开定义…', async (signal) => add(await downloadChub(kind, id, signal)));
+    void run('读取公开定义…', async (signal) => add(await downloadChub(kind, id, signal, allowAdult)));
   }
   function chooseFiles(files: File[]) {
     if (!files.length) return;
@@ -246,6 +402,53 @@ export default function Discovery({ db, session, account, disabled, finish, prov
         config={providers}
         toolbar={
           <>
+            <div className="tab-strip">
+              <div className="tab-scroll">
+                {tabs.map((t) => (
+                  <button
+                    type="button"
+                    className="ghost"
+                    key={t.id}
+                    aria-pressed={t.id === tabId}
+                    disabled={locked}
+                    onClick={() => {
+                      if (t.id !== tabId) changeTab(t, 'switch');
+                    }}
+                  >
+                    {t.id} ·{' '}
+                    {(t.id === tabId ? results : t.view.result)
+                      ? tabName(t.id === tabId ? results : t.view.result)
+                      : (sites[t.id] ?? '网页档案')}
+                    {drafts[t.id] ? ' •' : ''}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="ghost"
+                aria-label="新建浏览标签页"
+                disabled={locked}
+                onClick={() => changeTab(emptyTab(nextId.current++), 'new')}
+              >
+                ＋
+              </button>
+              {tabs.length > 1 && (
+                <button
+                  type="button"
+                  className="ghost"
+                  aria-label="关闭当前标签页"
+                  title={drafts[tabId] ? '请先收藏或清空待收藏网址' : '关闭当前标签页'}
+                  disabled={locked || drafts[tabId]}
+                  onClick={() => {
+                    const i = tabs.findIndex((t) => t.id === tabId);
+                    const target = tabs[i - 1] ?? tabs[i + 1];
+                    if (target) changeTab(target, 'close');
+                  }}
+                >
+                  ×
+                </button>
+              )}
+            </div>
             <nav className="web-nav" aria-label="网页浏览">
               <button
                 className="ghost"
@@ -348,16 +551,22 @@ export default function Discovery({ db, session, account, disabled, finish, prov
             })}
           </details>
         )}
-        <div hidden={tab !== 'tavern'}>
-          <PageShelf
-            saved={shelf}
-            store={store}
-            unsaved={setDraft}
-            locked={locked}
-            load={(d) => void run('读取公开定义…', async (signal) => add(await downloadPage(d, signal)))}
-            browse={(kind) => search(1, kind, '')}
-          />
-        </div>
+        {tabs.map((t) => (
+          <div key={t.id} hidden={tab !== 'tavern' || t.id !== tabId}>
+            <PageShelf
+              onSite={(site) => setSites((prev) => ({ ...prev, [t.id]: site }))}
+              allowAdult={allowAdult}
+              saved={shelf}
+              store={store}
+              unsaved={(value) => setDrafts((prev) => ({ ...prev, [t.id]: value }))}
+              locked={locked}
+              load={(d) => void run('读取公开定义…', async (signal) => add(await downloadPage(d, signal, allowAdult)))}
+              browse={(kind, sort = 'default', adultOnly = false) =>
+                search(1, kind, '', { sort, topic: '', adultOnly })
+              }
+            />
+          </div>
+        ))}
         {tab !== 'tavern' ? (
           <>
             <div className="shelf-actions">
@@ -377,7 +586,7 @@ export default function Discovery({ db, session, account, disabled, finish, prov
                 type="button"
                 disabled={locked}
                 onClick={() => {
-                  search(1, tab === 'characters' ? 'lorebooks' : 'characters', '');
+                  search(1, tab === 'characters' ? 'lorebooks' : 'characters', '', board);
                 }}
               >
                 {tab === 'characters' ? '看世界书' : '看角色卡'}
@@ -406,7 +615,7 @@ export default function Discovery({ db, session, account, disabled, finish, prov
               </button>
             </form>
             <p className="hint">
-              搜索词会发送给 Chub AI，不传对话或 Key。仅请求普通分级结果。{' '}
+              搜索词会发送给 Chub AI，不传对话或 Key。{allowAdult ? '已允许成人内容 · 18+。' : '仅请求普通分级结果。'}{' '}
               <a
                 target="_blank"
                 rel="noreferrer"
@@ -575,26 +784,180 @@ export default function Discovery({ db, session, account, disabled, finish, prov
         ) : null}
         {results ? (
           <section>
-            <h3>
-              {results.query || '全部公开素材'} · 第 {results.page} 页
-            </h3>
-            {!results.hits.length ? <p>本页没有匹配的公开素材。</p> : null}
-            <div className="shelf-actions">
-              <button type="button" className="ghost" aria-pressed={onlyStars} onClick={() => setOnlyStars(!onlyStars)}>
-                {onlyStars ? '显示本页全部' : '仅看本页收藏'} · {shown.length}
-              </button>
-              <button type="button" className="ghost" onClick={() => setCompact(!compact)}>
-                {compact ? '卡片视图' : '列表视图'}
-              </button>
-            </div>
-            {onlyStars && !shown.length && <p className="hint">本页暂无收藏，切回全部可继续浏览。</p>}
-            <div className={compact ? 'gallery compact-gallery' : 'gallery'}>
+            {results.single ? (
+              <h3>独立阅读 · {results.kind === 'characters' ? '角色卡' : '世界书'}</h3>
+            ) : (
+              <>
+                <div className="board-tools">
+                  {allowAdult && (
+                    <button
+                      type="button"
+                      className="ghost"
+                      disabled={locked}
+                      aria-pressed={!!board.adultOnly}
+                      onClick={() => search(1, results.kind, results.query, { ...board, adultOnly: !board.adultOnly })}
+                    >
+                      成人专区 · 18+
+                    </button>
+                  )}
+                  <fieldset className="board-tabs" aria-label="Chub 原站排行">
+                    {(Object.keys(chubOrders) as ChubBoard['sort'][]).map((sort) => (
+                      <button
+                        key={sort}
+                        className="ghost"
+                        type="button"
+                        disabled={locked}
+                        aria-pressed={board.sort === sort}
+                        onClick={() => {
+                          if (board.sort === sort) setRecommend(false);
+                          else search(1, results.kind, results.query, { ...board, sort });
+                        }}
+                      >
+                        {chubOrders[sort]}
+                      </button>
+                    ))}
+                  </fieldset>
+                  <select
+                    aria-label="原站分类排行"
+                    disabled={locked}
+                    value={board.topic}
+                    onChange={(e) => search(1, results.kind, results.query, { ...board, topic: e.target.value })}
+                  >
+                    <option value="">全部分类</option>
+                    {Array.from(
+                      new Set([...Object.keys(topics), board.topic, ...results.hits.flatMap((h) => h.tags ?? [])]),
+                    )
+                      .filter((t) => t && t.length <= 80 && !/[,，]/.test(t))
+                      .map((t) => (
+                        <option value={t} key={t}>
+                          {Object.hasOwn(topics, t) ? topics[t] : t}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+                <h3>
+                  {results.query || '全部公开素材'} · 第 {results.page} 页
+                </h3>
+                <small className="hint">
+                  Chub AI 原站排序 · 分类在原站筛选，标签筛选只影响当前页。{ranked ? '当前按个人偏好重排。' : ''}
+                </small>
+                {tab === 'characters' && (
+                  <div className="recommend-bar">
+                    <button
+                      type="button"
+                      className="ghost"
+                      aria-pressed={recommend}
+                      onClick={() => setRecommend(!recommend)}
+                    >
+                      {recommend ? '恢复原站顺序' : '按我的偏好排序'}
+                    </button>
+                    {ranked && (
+                      <small>
+                        {ranked.some((r) => r.score)
+                          ? '按收藏作者、收藏标签和角色库标签重排本页。'
+                          : '暂无匹配，保留原顺序。收藏喜欢的角色后再试。'}
+                      </small>
+                    )}
+                  </div>
+                )}
+                <details className="tag-filter">
+                  <summary>
+                    标签筛选{wanted.length || blocked.length ? ` · 包含 ${wanted.length} / 排除 ${blocked.length}` : ''}
+                  </summary>
+                  <p className="hint">
+                    按原始标签精确匹配，多个标签用逗号分隔。包含任一即可，排除优先。筛选在本次浏览中跨页保留。
+                  </p>
+                  <input
+                    type="text"
+                    aria-label="包含标签"
+                    placeholder="包含任一标签"
+                    value={include}
+                    maxLength={500}
+                    onChange={(e) => setInclude(e.target.value)}
+                  />
+                  <input
+                    type="text"
+                    aria-label="排除标签"
+                    placeholder="排除这些标签"
+                    value={exclude}
+                    maxLength={500}
+                    onChange={(e) => setExclude(e.target.value)}
+                  />
+                  {[...new Set(results.hits.flatMap((h) => h.tags ?? []))]
+                    .filter((tag) => !/[,，、]/.test(tag))
+                    .slice(0, 30)
+                    .map((tag) => {
+                      const key = tag.toLowerCase();
+                      const state = blocked.includes(key) ? '排除' : wanted.includes(key) ? '包含' : '';
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          className="ghost"
+                          data-state={state}
+                          onClick={() => {
+                            const inc = wanted.filter((x) => x !== key),
+                              exc = blocked.filter((x) => x !== key);
+                            if (!state) inc.push(key);
+                            if (state === '包含') exc.push(key);
+                            setInclude(inc.join(', '));
+                            setExclude(exc.join(', '));
+                          }}
+                        >
+                          {state && `${state} · `}
+                          <Translated text={tag} />
+                        </button>
+                      );
+                    })}
+                  <p className="hint">点按标签依次切换包含、排除、取消。</p>
+                </details>
+                {(wanted.length > 0 || blocked.length > 0 || onlyStars) && (
+                  <button
+                    className="ghost"
+                    type="button"
+                    onClick={() => {
+                      setInclude('');
+                      setExclude('');
+                      setOnlyStars(false);
+                    }}
+                  >
+                    清除筛选 · 显示 {shown.length} / {results.hits.length}
+                  </button>
+                )}
+                {!results.hits.length ? <p>本页没有匹配的公开素材。</p> : null}
+                <div className="shelf-actions">
+                  <button
+                    type="button"
+                    className="ghost"
+                    aria-pressed={onlyStars}
+                    onClick={() => setOnlyStars(!onlyStars)}
+                  >
+                    {onlyStars ? '显示本页全部' : '仅看本页收藏'} · {shown.length}
+                  </button>
+                  <button type="button" className="ghost" onClick={() => setCompact(!compact)}>
+                    {compact ? '卡片视图' : '列表视图'}
+                  </button>
+                </div>
+                {results.hits.length > 0 && !shown.length && (
+                  <p className="hint">本页没有符合筛选的素材，可清除筛选或翻页。</p>
+                )}
+              </>
+            )}
+            <div
+              className={results.single ? 'gallery standalone-card' : compact ? 'gallery compact-gallery' : 'gallery'}
+            >
               {shown.map((h, i) => {
                 const link = pageCard(original(h), h.name, h.cover);
                 const bookmarked = shelf.some((d) => d.url === link?.url);
                 const selected = items.some((i) => i.key === `${h.kind}:${h.id}`);
                 return (
                   <div className="catalog-result" key={h.kind + h.id}>
+                    {h.adult && <small className="rank-mark">成人内容 · 18+</small>}
+                    {!results.single && board.sort !== 'default' && !ranked && (
+                      <small className="rank-mark">
+                        #{h.position} · {chubOrders[board.sort]}
+                      </small>
+                    )}
                     <button type="button" className="hit-head" onClick={() => inspect(i)}>
                       {link?.cover ? (
                         <img
@@ -613,9 +976,20 @@ export default function Discovery({ db, session, account, disabled, finish, prov
                         <Translated text={h.name} />
                       </strong>
                     </button>
+                    {(h.favorites !== undefined || h.messages !== undefined) && (
+                      <small className="hint">
+                        {[
+                          h.favorites !== undefined ? `${h.favorites.toLocaleString('zh-CN')} 收藏` : '',
+                          h.messages !== undefined ? `${h.messages.toLocaleString('zh-CN')} 条消息` : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </small>
+                    )}
+                    {ranked?.[i]?.reason && <small className="why-match">匹配 · {ranked[i]?.reason}</small>}
                     {h.tags?.length ? (
                       <small>
-                        {h.tags.map((tag, i) => (
+                        {h.tags.slice(0, 3).map((tag, i) => (
                           <span key={tag}>
                             {i > 0 ? ' · ' : ''}
                             <Translated text={tag} />
@@ -640,7 +1014,7 @@ export default function Discovery({ db, session, account, disabled, finish, prov
                           type="button"
                           className="ghost"
                           disabled={locked || bookmarked}
-                          onClick={() => bookmark(link)}
+                          onClick={() => bookmark(link, h)}
                         >
                           {bookmarked ? '已收藏' : '收藏网页'}
                         </button>
@@ -658,6 +1032,7 @@ export default function Discovery({ db, session, account, disabled, finish, prov
                 type="button"
                 className="ghost"
                 disabled={locked || results.page === 1}
+                hidden={results.single}
                 onClick={() => search(results.page - 1, results.kind, results.query)}
               >
                 上一页
@@ -666,6 +1041,7 @@ export default function Discovery({ db, session, account, disabled, finish, prov
                 type="button"
                 className="ghost"
                 disabled={locked || !results.more}
+                hidden={results.single}
                 onClick={() => search(results.page + 1, results.kind, results.query)}
               >
                 下一页
@@ -677,7 +1053,10 @@ export default function Discovery({ db, session, account, disabled, finish, prov
           ref={reader}
           className="web-reader"
           aria-label="素材预览"
-          onClose={() => setIndex(null)}
+          onClose={() => {
+            setIndex(null);
+            setReaderOrder(null);
+          }}
           onKeyDown={(e) => {
             e.stopPropagation();
             if (index === null) return;
@@ -720,13 +1099,13 @@ export default function Discovery({ db, session, account, disabled, finish, prov
                       ‹
                     </button>
                     <span aria-live="polite">
-                      {index + 1} / {shown.length}
+                      {index + 1} / {order.length}
                     </span>
                     <button
                       className="ghost"
                       type="button"
                       aria-label="下一个素材"
-                      disabled={index === shown.length - 1}
+                      disabled={index === order.length - 1}
                       onClick={() => inspect(index + 1)}
                     >
                       ›
@@ -745,6 +1124,7 @@ export default function Discovery({ db, session, account, disabled, finish, prov
                       />
                     )}
                     <small>
+                      {active.adult ? '18+ · ' : ''}
                       {active.kind === 'characters' ? '角色卡' : '世界书'} · {active.path.split('/').at(-2)}
                     </small>
                     <h2>
@@ -768,6 +1148,29 @@ export default function Discovery({ db, session, account, disabled, finish, prov
                     <p>
                       <Translated text={active.summary || '原站未提供简介'} />
                     </p>
+                    {!results?.single && (
+                      <button
+                        type="button"
+                        disabled={locked}
+                        className="ghost"
+                        onClick={() => {
+                          reader.current?.close();
+                          const next = emptyTab(nextId.current++);
+                          next.view.result = {
+                            single: true,
+                            board,
+                            kind: active.kind,
+                            page: 1,
+                            hits: [active],
+                            more: false,
+                            query: active.name,
+                          };
+                          changeTab(next, 'new');
+                        }}
+                      >
+                        在新标签页阅读
+                      </button>
+                    )}
                     <a href={original(active)} target="_blank" rel="noreferrer">
                       原站详情 ↗
                     </a>
@@ -779,7 +1182,7 @@ export default function Discovery({ db, session, account, disabled, finish, prov
                         type="button"
                         className="ghost"
                         disabled={locked || bookmarked}
-                        onClick={() => bookmark(link)}
+                        onClick={() => bookmark(link, active)}
                       >
                         {bookmarked ? '已收藏' : '收藏网页'}
                       </button>

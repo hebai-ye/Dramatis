@@ -22,6 +22,7 @@ import {
   selectSceneMembers,
 } from '@dramatis/core';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { BookMounts } from './components/BookMounts';
 import { CastDetail } from './components/CastDetail';
 import { CastRail } from './components/CastRail';
 import { CastStrip } from './components/CastStrip';
@@ -52,6 +53,7 @@ import { useNotices } from './hooks/useNotices';
 import { useTurnRunner } from './hooks/useTurnRunner';
 import { useWebBridge } from './hooks/useWebBridge';
 import { useAdminChat } from './lib/admin';
+import { useAdultEnabled } from './lib/adult-content';
 import { useAppearance } from './lib/appearance';
 import { useArchive } from './lib/archive';
 import {
@@ -64,6 +66,7 @@ import {
   validateBridgeReplyContent,
   validatePendingBridgeTurn,
 } from './lib/bridge-store';
+import { chatBooks, mountPatch } from './lib/chat-books';
 import { ChatDraftProvider, type SubmitOutcome } from './lib/chat-draft';
 import { activeDbName } from './lib/db';
 import { createLazyModule } from './lib/lazy-module';
@@ -75,7 +78,6 @@ import { useSync } from './lib/sync';
 import { extraCalls, useUsage } from './lib/usage';
 import { NARROW_SCREEN_QUERY, useNarrowScreen } from './lib/viewport';
 import { useBackgroundWorker } from './lib/worker';
-import { UNLIMITED_PROMPT } from './prompt/unlimitedPreset';
 
 const loadRuntimePanel = createLazyModule(
   runtimeAddress,
@@ -112,17 +114,6 @@ export function App() {
   });
 
   /**
-   * 无限制模式的正文（用户 2026-09-26 裁定，顺序 92）。
-   *
-   * **仓库里固定一份，所有对话共用**：正文写在 `prompt/unlimited-preset.txt`，
-   * 由 `prompt/unlimitedPreset.ts` 用 Vite 的 `?raw` 读成字符串。它会被编译进公开可下载的
-   * 网页包——这是用户明确接受的取舍（早先版本为了保密把正文挪进本机库，本批又搬了回来，
-   * 来龙去脉写在 `prompt/unlimitedPreset.ts` 与 `core/prompt/unlimited.ts` 的注释里）。
-   * 生成那一侧在 `useTurnRunner` 里另取一次同一个常量；这里只用于菜单的「配没配好」。
-   */
-  const unlimitedPrompt = UNLIMITED_PROMPT;
-
-  /**
    * 调用预算（P1-9 熔断）。
    *
    * 到上限时只停**生成之外**的调用：意图判断、一轮分析、分层摘要。
@@ -147,7 +138,7 @@ export function App() {
       void session.reloadWorld();
       // 后台写完一笔账，界面上的数字要跟着动
       void usage.reload();
-      // 记忆与情绪通常比回复晚几秒才落库，这一趟请求走同一个节流窗口
+      // 记忆通常比回复晚几秒才落库，这一趟请求走同一个节流窗口
       sync.requestAutoSync();
     },
   });
@@ -384,6 +375,11 @@ export function App() {
   const ready = world !== null && conversation !== null;
   const archived = conversation?.archivedAt != null;
   const isSide = conversation?.kind === 'side';
+  const adultBooks = useAdultEnabled(accountKey);
+  const mounts = useMemo(
+    () => chatBooks(session.worldBooks, session.library.worldBooks, conversation?.modes, adultBooks),
+    [session.worldBooks, session.library.worldBooks, conversation?.modes, adultBooks],
+  );
 
   /** 此刻在场的人，标题栏与旁白都用它。 */
   const cast = useMemo(
@@ -427,7 +423,7 @@ export function App() {
         (card?.tags ?? []).join('、'),
       ].join(':');
     }),
-    ...session.worldBooks.flatMap((book) => book.entries.map((entry) => entry.content)),
+    ...mounts.active.flatMap((book) => book.entries.map((entry) => entry.content)),
     scene?.summary ?? '',
   ].join('|');
   // biome-ignore lint/correctness/useExhaustiveDependencies: 内容已汇总进 signatureKey，避免后台每轮写入触发重建
@@ -445,7 +441,7 @@ export function App() {
         }),
         {
           shared: [
-            ...session.worldBooks.flatMap((book) => book.entries.map((entry) => entry.content)),
+            ...mounts.active.flatMap((book) => book.entries.map((entry) => entry.content)),
             scene?.summary ?? '',
           ],
         },
@@ -549,6 +545,7 @@ export function App() {
     handleReassignMessage,
     stop: handleStop,
   } = useTurnRunner({
+    mountedBooks: mounts.active,
     db,
     session,
     providers,
@@ -825,7 +822,7 @@ export function App() {
    *
    * 走的落盘路径与自动生成完全一样（`makeCharacterLine` → `appendMessages`），
    * 所以意图解析、转写标记清理、气泡分段、右侧角色栏……全都不用另写一遍。
-   * 收下之后立刻准备第二步的提示词：同一轮的记忆与情绪推演。
+   * 收下之后立刻准备第二步的提示词：同一轮的记忆整理。
    */
   const handleBridgeReply = useCallback(
     async (raw: string) => {
@@ -882,7 +879,7 @@ export function App() {
         if (line.content.trim() === '') throw new Error('贴回来的内容没有可显示的角色回复。');
         const contentIssue = validateBridgeReplyContent(pending, line.content);
         if (contentIssue !== null) throw new Error(contentIssue);
-        const batch = bridgeReplyBatch(pending, line, world.playerName);
+        const batch = bridgeReplyBatch(pending, line, conversation.playerName ?? world.playerName);
         await session.appendMessages(batch);
         committed = true;
         if (!isCurrent()) return;
@@ -949,7 +946,7 @@ export function App() {
   );
 
   /**
-   * 网页版桥接第二步：收下这一轮的**记忆与情绪**。
+   * 网页版桥接第二步：收下这一轮的**记忆**。
    *
    * 落库走内核的 `applyTurnAnalysis`——与后台任务用的是同一个函数，
    * 所以「贴回来的记忆」和「API 跑出来的记忆」在库里长得一模一样。
@@ -990,9 +987,7 @@ export function App() {
         setWarnings([
           {
             code: 'bridge.analysis',
-            message: `这一轮记下了：${String(result.memories)} 条记忆${
-              result.updates > 0 ? `、${String(result.updates)} 名角色的状态有变化` : ''
-            }。${
+            message: `这一轮记下了：${String(result.memories)} 条记忆。${
               result.unmatchedSpeakers.length > 0
                 ? `（有 ${String(result.unmatchedSpeakers.length)} 个名字没对上在场角色，那几条只记了客观经过）`
                 : ''
@@ -1021,7 +1016,7 @@ export function App() {
       setWarnings([
         {
           code: 'bridge.skip-remainder',
-          message: '已保存前面角色的回复；剩余角色本轮不再接话，记忆与情绪推演也已跳过。',
+          message: '已保存前面角色的回复；剩余角色本轮不再接话，记忆整理也已跳过。',
         },
       ]);
     }
@@ -1030,7 +1025,7 @@ export function App() {
         {
           code: 'bridge.skip',
           message:
-            '这一轮没有写记忆与情绪（第二步跳过了）。想让它记住，把第二步的提示词贴一次就行；或者在设置里填一个 API Key，之后这些都会自动跑。',
+            '这一轮没有写记忆（第二步跳过了）。想让它记住，把第二步的提示词贴一次就行；或者在设置里填一个 API Key，之后这些都会自动跑。',
         },
       ]);
     }
@@ -1218,7 +1213,7 @@ export function App() {
     (target: Conversation) => {
       if (
         window.confirm(
-          `归档「${target.title}」？情绪、关系与记忆会回滚到它开始之前，这条时间线相当于没有发生过；对话本身会保留在设置里。`,
+          `归档「${target.title}」？记忆会回滚到它开始之前，这条时间线相当于没有发生过；对话本身会保留在设置里。`,
         )
       ) {
         void handleArchive(target.id);
@@ -1583,10 +1578,20 @@ export function App() {
                       onSend={handleSendText}
                       onStop={handleStop}
                       onActor={handleOpenDetail}
-                      storyTools={
+                      storyTools={(insert, draft) =>
                         db &&
                         !archived && (
                           <StoryTools
+                            insert={insert}
+                            draft={draft}
+                            jump={(id) =>
+                              setFocus({
+                                id,
+                                conversationId: conversation.id,
+                                seq: ++focusSeqRef.current,
+                                settled: true,
+                              })
+                            }
                             navigate={navigateCreated}
                             openWorld={handleOpenWorld}
                             locate={handleLocateMemory}
@@ -1605,7 +1610,14 @@ export function App() {
                       onEdit={handleEditMessage}
                       onDelete={handleDeleteId}
                       onChangeModes={handleChangeModes}
-                      unlimitedPrompt={unlimitedPrompt}
+                      bookTools={
+                        <BookMounts
+                          key={conversation.id}
+                          books={mounts}
+                          disabled={disabled || archived || bridge !== null}
+                          save={(patch) => session.updateConversation({ modes: { ...conversation.modes, ...patch } })}
+                        />
+                      }
                       onOpenScene={handleOpenScene}
                       onDropInstance={handleDropInstance}
                       onReassign={handleReassignId}
@@ -1638,7 +1650,7 @@ export function App() {
                           personaId: conversation?.personaId ?? null,
                           playerName: conversation?.playerName ?? world?.playerName ?? '',
                           chapters: session.chapters,
-                          attachedWorldBooks: session.worldBooks,
+                          attachedWorldBooks: mounts.active,
                           libraryCards: session.library.cards,
                           worldCards: session.cards,
                           prompt: currentPrompt?.prompt ?? null,
@@ -1676,7 +1688,18 @@ export function App() {
                           onAddInstance: async (card) => {
                             await session.addInstance(card);
                           },
-                          onDetachWorldBook: (id) => session.detachWorldBook(id),
+                          onDetachWorldBook: (id) =>
+                            conversation
+                              ? session.updateConversation({
+                                  modes: {
+                                    ...conversation.modes,
+                                    ...mountPatch(
+                                      mounts,
+                                      mounts.active.filter((b) => b.id !== id).map((b) => b.id),
+                                    ),
+                                  },
+                                })
+                              : undefined,
                           onUpdateMemory: (id, patch) => void session.updateMemory(id, patch),
                           onDeleteMemory: (id) => void session.deleteMemory(id),
                           onLocateMemory: handleLocateMemory,
@@ -1746,7 +1769,12 @@ export function App() {
           ) : null}
 
           {discovering ? (
-            <Modal label="发现素材" head={<h2>发现素材</h2>} onClose={() => setDiscovering(false)}>
+            <Modal
+              className="catalog-browser"
+              label="发现素材"
+              head={<h2>素材浏览器</h2>}
+              onClose={() => setDiscovering(false)}
+            >
               <LazyPanel
                 load={loadDiscovery}
                 label="素材目录"
@@ -1812,12 +1840,10 @@ export function App() {
               onClose={() => setDetailId(null)}
               onRename={(id, name) => session.updateInstance(id, { displayName: name })}
               onSetPresence={(id, presence) => session.setPresence(id, presence)}
-              onSetRelationship={(id, field, value) => session.setRelationship(id, field, value)}
               onRemove={async (id) => {
                 await session.removeInstance(id);
                 setDetailId((current) => (current === id ? null : current));
               }}
-              onRevertChange={(id, changeId) => session.revertAffectChange(id, changeId)}
             />
           )}
 

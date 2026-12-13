@@ -3,6 +3,7 @@ import { type DialogGuard, DialogShell } from './DialogShell';
 
 /** 保留小弹窗的标题、正文与页脚，所有关闭和焦点行为复用 DialogShell。 */
 export interface ModalProps {
+  className?: string;
   /** 无障碍标签：`aria-label` 与遮罩按钮的「关闭 ××」都由它拼出来。 */
   label: string;
   onClose: () => void;

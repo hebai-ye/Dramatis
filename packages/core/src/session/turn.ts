@@ -93,6 +93,7 @@ export function createCharacterMessage(input: {
   turnId: string;
   speakerInstanceId: InstanceId;
   speakerName: string;
+  otherSpeakerNames?: readonly string[];
   content: string;
   /** 在场角色实例；留空表示只有说话者可见。 */
   audience?: InstanceId[];
@@ -101,6 +102,26 @@ export function createCharacterMessage(input: {
   /** 未落盘时留空，由仓储层的 appendMessages 填上本机设备号。 */
   deviceId?: string;
 }): Message {
+  // 在清除转写标记前检查归属，否则【其他人】会被吞掉，正文却写到当前角色名下。
+  const others = new Set(
+    input.otherSpeakerNames?.map((name) => name.trim()).filter((name) => name && name !== input.speakerName.trim()),
+  );
+  if (others.size) {
+    for (const line of input.content.split(/\r?\n/u)) {
+      const prefix = line.trimStart().match(/^(?:【[^】\n]+】\s*)+/u)?.[0] ?? '';
+      const labels = Array.from(prefix.matchAll(/【([^】\n]+)】/gu), (m) => m[1]?.trim());
+      const named = line
+        .trimStart()
+        .slice(prefix.length)
+        .match(/^([^:：\n]+)[:：]/u)?.[1]
+        ?.trim();
+      const wrong = [...labels, named].find((name) => name && others.has(name));
+      if (wrong)
+        throw new Error(
+          `本轮应由「${input.speakerName}」回复，检测到「${wrong}」的发言标记。未保存混合台词，请只保留当前角色的回复或重抽。`,
+        );
+    }
+  }
   const sanitized = sanitizeCharacterContent(input.content, input.speakerName);
   const now = nowIso();
 
@@ -176,7 +197,13 @@ export async function* runTurn(
   let done = false;
   let usage: MessageUsage | null = null;
 
-  for await (const event of provider.chat(prompt.messages, options.params ?? {}, options.signal)) {
+  const params = { ...options.params };
+  if (params.maxTokens !== undefined) {
+    const remaining = input.budget.maxTokens - prompt.report.usedTokens - (input.budget.extraTokens ?? 0);
+    if (remaining <= 0) throw new Error('本轮内容已超过上下文窗口，请缩短输入或减少挂载的世界书。');
+    params.maxTokens = Math.min(params.maxTokens, remaining);
+  }
+  for await (const event of provider.chat(prompt.messages, params, options.signal)) {
     switch (event.type) {
       case 'reasoning':
         yield { type: 'reasoning', text: event.text };

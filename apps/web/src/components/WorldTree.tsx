@@ -212,7 +212,7 @@ function WorldTreeImpl({
                         type="button"
                         className="ghost"
                         disabled={disabled}
-                        title="归档：把情绪、关系、记忆回滚到这条对话开始之前，对话本身保留"
+                        title="归档：把记忆回滚到这条对话开始之前，对话本身保留"
                         onClick={() => onArchiveConversation(conversation)}
                       >
                         <IconArchive />

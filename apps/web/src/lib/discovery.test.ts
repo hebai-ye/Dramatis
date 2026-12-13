@@ -73,3 +73,51 @@ it('reads exported files without sending any request', async () => {
   await expect(fromFile(file({ name: 'not a card' }))).rejects.toThrow();
   expect(fetch).not.toHaveBeenCalled();
 });
+
+it('分类排行保留原站位置，满页 count 是本页数量时还能继续翻页', async () => {
+  const nodes = Array.from({ length: 12 }, (_, i) => ({
+    ...node,
+    id: i + 1,
+    fullPath: 'lorebooks/a/b',
+    n_favorites: 4,
+    nMessages: -1,
+    is_public: i > 0,
+  }));
+  const fetch = vi.fn().mockResolvedValue(Response.json({ data: { nodes, count: 12 } }));
+  vi.stubGlobal('fetch', fetch);
+  const result = await searchChub('lorebooks', '', 2, signal, { sort: 'trending', topic: 'Slice of Life' });
+  const url = new URL(fetch.mock.calls[0]?.[0]);
+  expect(url.searchParams.get('topics')).toBe('Slice of Life');
+  expect(url.searchParams.get('namespace')).toBe('lorebooks');
+  expect(url.searchParams.get('sort')).toBe('trending');
+  expect(result.more).toBe(true);
+  expect(result.hits[0]).toMatchObject({ position: 14, favorites: 4 });
+  expect(result.hits[0]?.messages).toBeUndefined();
+});
+
+it('未确认不发送成人请求，拦截普通目录混入的分级条目和直接读取', async () => {
+  const fetch = vi.fn().mockImplementation(() =>
+    Response.json({
+      data: {
+        nodes: [
+          node,
+          { ...node, id: 43, topics: ['NSFW'] },
+          { ...node, id: 44, nsfw_image: true },
+          { ...node, id: 45, labels: ['NSFL'] },
+        ],
+      },
+    }),
+  );
+  vi.stubGlobal('fetch', fetch);
+  const board = { sort: 'trending', topic: '', adultOnly: true } as const;
+  await expect(searchChub('characters', '', 1, signal, board)).rejects.toThrow('年龄');
+  expect(fetch).not.toHaveBeenCalled();
+  expect((await searchChub('characters', '', 1, signal)).hits.map((h) => h.id)).toEqual([42]);
+  expect(() => fromNode('characters', 42, { ...node, nsfw: true })).toThrow('年龄');
+  const result = await searchChub('characters', '', 1, signal, board, true);
+  expect(result.hits.map((h) => h.id)).toEqual([43, 44]);
+  const params = new URL(fetch.mock.calls[1]?.[0]).searchParams;
+  expect(params.get('nsfw')).toBe('true');
+  expect(params.get('nsfl')).toBe('false');
+  expect(params.get('topics')).toBe('NSFW');
+});

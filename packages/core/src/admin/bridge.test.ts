@@ -43,6 +43,7 @@ describe('buildAdminBridgeMessages', () => {
       userInput: '帮我起草一个角色',
     });
 
+    expect(messages.some((m) => m.content.includes('具体称呼能命中对应条目'))).toBe(true);
     const last = messages[messages.length - 1];
     expect(last?.role).toBe('system');
     expect(last?.content).toContain('这次你没有工具接口可以用');

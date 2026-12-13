@@ -1,4 +1,4 @@
-import { type CharacterInstance, createBlankCard, createInstanceFor, instanceId, roomId } from '@dramatis/core';
+import { type CharacterInstance, createBlankCard, createInstanceFor, roomId } from '@dramatis/core';
 import type { ReactElement, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CastDetail } from './CastDetail';
@@ -94,22 +94,6 @@ function text(tree: ReactNode): string {
   if (typeof tree !== 'object') return String(tree);
   return text((tree as ReactElement<{ children: ReactNode }>).props.children);
 }
-function button(tree: ReactNode, label = '撤销这条影响') {
-  const found = nodes(tree).find((item) => item.type === 'button' && text(item.props.children as ReactNode) === label);
-  if (!found) throw new Error(`missing ${label}`);
-  return found;
-}
-function click(element: ReactElement<Record<string, unknown>>) {
-  return (element.props.onClick as () => unknown)();
-}
-function gate() {
-  let resolve!: () => void, reject!: (error: unknown) => void;
-  const promise = new Promise<void>((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
-}
 function fixture() {
   const card = createBlankCard({ name: 'Synthetic' });
   const base = createInstanceFor(card, roomId('cast-feedback-world'));
@@ -144,9 +128,7 @@ function fixture() {
     onClose: () => {},
     onRename: () => {},
     onSetPresence: () => {},
-    onSetRelationship: () => {},
     onRemove: () => {},
-    onRevertChange: async () => {},
   };
   const render = () => {
     host.begin();
@@ -156,115 +138,18 @@ function fixture() {
   };
   return { props, render };
 }
-async function drain() {
-  for (let i = 0; i < 20; i++) await Promise.resolve();
-}
 
-describe('single-affect reversion feedback', () => {
-  it('blocks duplicate clicks synchronously and displays pending until the real save finishes', async () => {
-    const h = fixture(),
-      wait = gate();
-    let saves = 0;
-    h.props.onRevertChange = async () => {
-      saves++;
-      await wait.promise;
-    };
-    const undo = button(h.render());
-    click(undo);
-    click(undo);
-    expect(saves).toBe(1);
-    const tree = h.render();
-    expect(
-      nodes(tree).some(
-        (item) =>
-          item.type === 'button' &&
-          item.props.disabled === true &&
-          text(item.props.children as ReactNode).includes('撤销'),
-      ),
-    ).toBe(true);
-    expect(
-      nodes(tree).some(
-        (item) => item.props.role === 'status' && text(item.props.children as ReactNode).includes('正在'),
-      ),
-    ).toBe(true);
-    wait.resolve();
-    await drain();
-    expect(text(h.render())).not.toContain('正在撤销');
+describe('角色详情', () => {
+  it('旧记录不再展示评分、滑杆、推演历史与撤销入口', () => {
+    const tree = fixture().render();
+    expect(text(tree)).not.toMatch(/好感|情绪|激动|撤销这条影响|Synthetic effect/);
+    expect(nodes(tree).some((item) => item.props.type === 'range')).toBe(false);
   });
-  it('shows save rejection inline and permits retry without claiming an optimistic reversion', async () => {
-    const h = fixture(),
-      wait = gate();
-    h.props.onRevertChange = () => wait.promise;
-    click(button(h.render()));
-    wait.reject(new Error('Synthetic disk refusal'));
-    await drain();
-    const tree = h.render();
-    expect(
-      nodes(tree).some(
-        (item) =>
-          item.props.role === 'alert' && text(item.props.children as ReactNode).includes('Synthetic disk refusal'),
-      ),
-    ).toBe(true);
-    expect(button(tree).props.disabled).toBe(false);
-    expect(text(tree)).not.toContain('已撤销');
-    h.props.onRevertChange = async () => {};
-    click(button(h.render()));
-    await drain();
-    expect(text(h.render())).not.toContain('Synthetic disk refusal');
-  });
-  it('does not mark a record reverted merely because its callback resolves', async () => {
-    const h = fixture();
-    click(button(h.render()));
-    await drain();
-    expect(text(h.render())).not.toContain('已撤销');
-    const change = h.props.instance.affect.history[0];
-    if (!change) throw new Error('history missing');
-    h.props.instance = {
-      ...h.props.instance,
-      affect: {
-        ...h.props.instance.affect,
-        history: [...h.props.instance.affect.history, { ...change, id: 'undo-a', reversionOf: change.id }],
-      },
-    };
-    expect(text(h.render())).toContain('已撤销');
-  });
-  it.each(['role', 'world'] as const)('ignores late failures when the visible %s changes', async (scope) => {
-    const h = fixture(),
-      old = gate();
-    h.props.onRevertChange = () => old.promise;
-    click(button(h.render()));
-    h.props.instance =
-      scope === 'role'
-        ? { ...h.props.instance, id: instanceId('cast-other') }
-        : { ...h.props.instance, roomId: roomId('cast-other-world') };
-    const tree = h.render();
-    expect(button(tree).props.disabled).toBe(false);
-    old.reject(new Error('Old request failure'));
-    await drain();
-    expect(text(h.render())).not.toContain('Old request failure');
-  });
-  it('does not update feedback after unmount', async () => {
-    const h = fixture(),
-      wait = gate();
-    h.props.onRevertChange = () => wait.promise;
-    click(button(h.render()));
-    host.unmount();
-    const before = host.writes.length;
-    wait.resolve();
-    await drain();
-    expect(host.writes).toHaveLength(before);
-  });
-  it('does not restore pending feedback when returning to the original role while its old request remains in flight', async () => {
-    const h = fixture(),
-      wait = gate(),
-      original = h.props.instance;
-    h.props.onRevertChange = () => wait.promise;
-    click(button(h.render()));
-    h.props.instance = { ...original, id: instanceId('cast-other') };
-    h.render();
-    h.props.instance = original;
-    expect(button(h.render()).props.disabled).toBe(false);
-    wait.resolve();
-    await drain();
+  it('保留在场设置、角色卡与个人记忆', () => {
+    const tree = fixture().render();
+    expect(text(tree)).toContain('在场状态');
+    expect(text(tree)).toContain('角色卡');
+    expect(text(tree)).toContain('他记得的事');
+    expect(nodes(tree).some((item) => item.type === 'select')).toBe(true);
   });
 });

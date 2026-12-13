@@ -1,7 +1,9 @@
 import type { KeyStore, ProviderPrice, ProviderRole } from '@dramatis/core';
+import { DEFAULT_CARD_SYSTEM_PROMPT, REPLY_LENGTH_RULES } from '@dramatis/core';
 import { useEffect, useRef, useState } from 'react';
 import type { KeyStorageMode } from '../lib/keystore';
 import { describeKeyStore } from '../lib/keystore';
+import { replyTokenLimit } from '../lib/output-limit';
 import { type ProviderNumericField, type ProvidersApi, providerNumericErrors } from '../lib/providers';
 import { useDialogActions } from './DialogShell';
 
@@ -600,6 +602,34 @@ export function ProviderPanel({ api, disabled }: Props) {
             <p className="hint">保存方式只控制本机缓存。可选择仅本次会话或口令加密，也可以自己部署网页。</p>
           </details>
 
+          {draft.role !== 'background' && (
+            <details className="provider-advanced">
+              <summary>主对话预设与单条消息限额</summary>
+              <p>梦演 · 单角色接话（参考 SillyTavern Default）</p>
+              <p className="hint">
+                输入没有固定字数上限，需与历史、角色卡、世界书等共享上下文。以下按当前表单估算，保存后生效。
+              </p>
+              <p>
+                上下文 {draft.maxTokens} token · 预留回复 {draft.reserveForReply} token
+              </p>
+              <p>
+                每位角色每次生成的 API 上限为第 1–20 轮 {replyTokenLimit(1)}、第 21–100 轮 {replyTokenLimit(21)}、第 101
+                轮起 {replyTokenLimit(101)} token。
+              </p>
+              <p className="hint">
+                同轮多人回复和重抽不增加轮次。长窗口会自动增加预留，实际输出受剩余上下文与服务商限制。推理可能占用额度。网页版手动粘贴不受此
+                API 参数限制。
+              </p>
+              {Object.values(REPLY_LENGTH_RULES).map((rule) => (
+                <p key={rule}>{rule}</p>
+              ))}
+              <h4>默认系统预设</h4>
+              {DEFAULT_CARD_SYSTEM_PROMPT.split('\n').map((line) => (
+                <p key={line}>{line}</p>
+              ))}
+              <p className="hint">实际请求还会加入当前角色、场景、记忆和对话模式。上下文不足时可压缩基本规则。</p>
+            </details>
+          )}
           <details className="provider-advanced">
             <summary>高级配置：用途、上下文与费用</summary>
             <label>
@@ -614,7 +644,7 @@ export function ProviderPanel({ api, disabled }: Props) {
                 <option value="background">只用于后台任务</option>
               </select>
             </label>
-            <p className="hint">后台任务可单独配置模型；标记为“只用于后台任务”的配置会供记忆抽取与情绪推演使用。</p>
+            <p className="hint">后台任务可单独配置模型；标记为“只用于后台任务”的配置会供记忆抽取与章节整理使用。</p>
             <div className="grid-3">
               <label>
                 温度

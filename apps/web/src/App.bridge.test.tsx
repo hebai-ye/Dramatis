@@ -167,6 +167,7 @@ vi.mock('react', async (original) => ({
   ...(await original<typeof import('react')>()),
   useState: host.state,
   useRef: host.ref,
+  useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
   useMemo: host.memo,
   useCallback: host.callback,
   useEffect: host.effect,
@@ -681,7 +682,7 @@ describe('App bridge publication and operation ownership', () => {
       memories.every((memory) => memory.sceneId === f.scope.sceneId && memory.sourceTurnIds.includes(f.scope.turnId)),
     ).toBe(true);
     const affected = (await f.repository.listInstances(f.scope.roomId))[0];
-    expect(affected?.affect.history).toHaveLength(1);
+    expect(affected?.affect.history).toEqual([]);
     expect(renderApp().scene?.id).toBe(viewScene.id);
     expect(model.errors).toEqual([]);
 

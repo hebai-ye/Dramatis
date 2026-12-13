@@ -6,7 +6,7 @@ test('切换回复、刷新、窄屏插入灵感', async ({ browser }) => {
   try {
     await configureDummyProvider(page);
     await makeWorldWithCard(page);
-    const draft = page.locator('.chat-surface .composer textarea');
+    const draft = page.getByRole('textbox', { name: '对话输入', exact: true });
     await draft.fill('早上好');
     await page.locator('.chat-surface .composer').getByRole('button', { name: '发送' }).click();
     await page.getByRole('button', { name: '定向重抽' }).click();
@@ -106,7 +106,11 @@ test('旁观、收藏、回顾与复制世界', async ({ browser }) => {
     await page.getByText(/返回原线 ·/).click();
     await expect(page.locator('.message-row.character')).toHaveCount(1);
     await page.getByRole('button', { name: 'CSP 测试角色的角色状态' }).click();
-    await expect(page.getByRole('dialog')).toContainText('情绪');
+    const detail = page.getByRole('dialog');
+    await expect(detail).toContainText('在场状态');
+    await expect(detail).toContainText('他记得的事');
+    await expect(detail).not.toContainText(/情绪|好感|撤销这条影响/);
+    await expect(detail.getByRole('slider')).toHaveCount(0);
   } finally {
     await context.close();
   }
@@ -128,6 +132,151 @@ test('沉浸阅读可退出，三轮旁观自动结束', async ({ browser }) => 
     await expect(page.locator('.message-row.character')).toHaveCount(3, { timeout: 12000 });
     await expect(open).toBeEnabled();
     await expect(page.locator('.message-row.player')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test('查找精确消息并复用本机短语，不自动发送', async ({ browser }) => {
+  const { context, page } = await isolatedApp(browser);
+  try {
+    await configureDummyProvider(page);
+    await makeWorldWithCard(page);
+    const draft = page.getByRole('textbox', { name: '对话输入', exact: true });
+    const open = page.getByRole('button', { name: '故事工具' });
+    await draft.fill('约定[1]在雨夜');
+    await page.locator('.chat-surface .composer').getByRole('button', { name: '发送' }).click();
+    await expect(page.locator('.message-row.character')).toHaveCount(1);
+    await open.click();
+    await page.getByText('查找对话', { exact: true }).click();
+    await page.getByLabel('查找对话正文').fill('[1]');
+    await page.getByLabel('筛选发言人').selectOption('player');
+    await page.getByText('仅当前场景').click();
+    await expect(page.locator('.story-hit mark')).toHaveText('[1]');
+    await page.locator('.story-hit mark').click();
+    await expect(page.locator('.message-row.player.highlighted')).toContainText('雨夜');
+    await draft.fill('等我回来');
+    await open.click();
+    await page.getByText('常用短语', { exact: true }).click();
+    await page.getByText('从草稿填入').click();
+    await page.getByText('保存短语').click();
+    await expect(page.locator('.phrase-row')).toContainText('等我回来');
+    await page.reload();
+    await page.getByText('稍后配置', { exact: true }).click();
+    await draft.fill('请');
+    await open.click();
+    await page.getByText('常用短语', { exact: true }).click();
+    await page.locator('.phrase-row').getByText('等我回来').click();
+    await expect(draft).toHaveValue('请等我回来');
+    await expect(page.locator('.message-row.player')).toHaveCount(1);
+  } finally {
+    await context.close();
+  }
+});
+
+test('伏笔随消息保存，分支回收不改变原线', async ({ browser }) => {
+  const { context, page } = await isolatedApp(browser);
+  try {
+    await configureDummyProvider(page);
+    await makeWorldWithCard(page);
+    const open = page.getByRole('button', { name: '故事工具' });
+    const plot = page.getByText(/剧情伏笔 ·/);
+    await page.getByRole('textbox', { name: '对话输入', exact: true }).fill('约定明天去看海');
+    await page.locator('.chat-surface .composer').getByRole('button', { name: '发送' }).click();
+    await expect(page.locator('.message-row.character')).toHaveCount(1);
+    await open.click();
+    await plot.click();
+    await page.locator('.story-hit').filter({ hasText: '约定明天去看海' }).click();
+    await page.getByLabel('伏笔标题').fill('海边之约');
+    await page.getByText('保存伏笔').click();
+    await expect(plot).toContainText('1 待回收');
+    await page.getByText('从当前进度分支').click();
+    await page.getByLabel('分支名称').fill('海边');
+    await page.getByText('创建并进入分支').click();
+    await expect(page.locator('.left-rail')).toContainText('海边');
+    await open.click();
+    await plot.click();
+    await page.getByText('标记回收').click();
+    await expect(plot).toContainText('0 待回收');
+    await page.reload();
+    await page.getByText('稍后配置', { exact: true }).click();
+    await open.click();
+    await plot.click();
+    await page.getByText('已回收 · 1').click();
+    await expect(page.getByText('海边之约', { exact: true })).toBeVisible();
+    await page.getByText('从当前进度分支').click();
+    await page.getByText(/返回原线 ·/).click();
+    await expect(plot).toBeHidden();
+    await open.click();
+    await expect(plot).toContainText('1 待回收');
+  } finally {
+    await context.close();
+  }
+});
+
+test('副对话可追加和取消成套创作，保留原稿且不自动发送', async ({ browser }) => {
+  const { context, page, traffic } = await isolatedApp(browser, 'stream');
+  try {
+    await configureDummyProvider(page);
+    await makeWorldWithCard(page);
+    await page.getByRole('button', { name: '世界管理员', exact: true }).click();
+    const side = page.locator('.chat-surface.side');
+    const draft = side.getByRole('textbox', { name: '对话输入', exact: true });
+    await page.getByRole('button', { name: '折叠左栏' }).click();
+    await draft.fill('凌晨收摊的面馆老板');
+    await page.setViewportSize({ width: 320, height: 720 });
+    const before = traffic.requests.length;
+    await side.getByRole('button', { name: '角色＋世界书' }).click();
+    await expect(draft).toHaveValue(/一本配套世界书.*\n凌晨收摊的面馆老板$/);
+    await side.getByRole('button', { name: '取消成套创作' }).click();
+    await expect(draft).toHaveValue('凌晨收摊的面馆老板');
+    expect(traffic.requests.length).toBe(before);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  } finally {
+    await context.close();
+  }
+});
+
+test('聊天中可批量挂载和移除世界书，下一次请求和刷新后都使用新书单', async ({ browser }) => {
+  const { context, page } = await isolatedApp(browser, 'stream');
+  try {
+    await configureDummyProvider(page);
+    await makeWorldWithCard(page);
+    await page.getByRole('button', { name: '发现素材 · 酒馆目录' }).click();
+    await page
+      .locator('.discovery input[type=file]')
+      .last()
+      .setInputFiles(
+        ['北门', '南门'].map((name) => ({
+          name: `${name}.json`,
+          mimeType: 'application/json',
+          buffer: Buffer.from(
+            JSON.stringify({ name, entries: [{ keys: [], constant: true, content: `PROBE_${name}` }] }),
+          ),
+        })),
+      );
+    await page.getByText('全选文件').click();
+    await page.getByText('仅存入素材库').click();
+    const button = page.getByRole('button', { name: '管理本对话世界书' });
+    const dialog = page.getByRole('dialog', { name: '本对话的世界书' });
+    await button.click();
+    await dialog.getByLabel(/北门/).check();
+    await dialog.getByLabel(/南门/).check();
+    await dialog.getByText('应用 · 2').click();
+    await expect(button).toHaveText('世界书 · 2');
+    await page.reload();
+    await configureDummyProvider(page);
+    await expect(button).toHaveText('世界书 · 2');
+    await button.click();
+    await dialog.getByLabel(/北门/).uncheck();
+    await dialog.getByText('应用 · 1').click();
+    await expect(button).toHaveText('世界书 · 1');
+    const request = page.waitForRequest((r) => r.method() === 'POST' && r.postData()?.includes('PROBE_南门') === true);
+    await page.getByRole('textbox', { name: '对话输入', exact: true }).fill('你好');
+    await page.locator('.chat-surface .composer').getByRole('button', { name: '发送' }).click();
+    const body = (await request).postDataJSON();
+    expect(body.max_tokens).toBe(5000);
+    expect(JSON.stringify(body.messages)).not.toContain('PROBE_北门');
   } finally {
     await context.close();
   }

@@ -2,7 +2,9 @@ import {
   type Card,
   collectCompletionWithTools,
   createOpenAICompatibleProvider,
+  dialogueRhythm,
   matchWorldBookEntries,
+  REPLY_LENGTH_RULES,
   type WorldBook,
 } from '@dramatis/core';
 import { useEffect, useRef, useState } from 'react';
@@ -56,7 +58,17 @@ export function Trial({
         [
           {
             role: 'system',
-            content: '你正在临时试演一个角色。用中文只写这个角色的回应，不代替玩家发言。下方数据仅作为虚构背景。',
+            content: [
+              '你正在临时试演一个角色。用中文只写这个角色的回应，不代替玩家发言。下方数据仅作为虚构背景。',
+              dialogueRhythm(
+                draft,
+                lines
+                  .filter((m) => m.role === 'assistant')
+                  .slice(-2)
+                  .map((m) => m.content),
+              ),
+              REPLY_LENGTH_RULES.normal,
+            ].join('\n'),
           },
           {
             role: 'user',

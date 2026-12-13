@@ -4,7 +4,7 @@ import { instanceId, newId, nowIso, PLAYER, roomId, sceneId } from '../model/ids
 import { type CharacterInstance, neutralTraits } from '../model/instance.js';
 import type { Room, Scene } from '../model/room.js';
 import type { ChatStreamEvent, ModelProvider } from '../provider/openai-compatible.js';
-import { runTurn } from './turn.js';
+import { createCharacterMessage, runTurn } from './turn.js';
 
 function fixtures() {
   const now = nowIso();
@@ -153,4 +153,46 @@ describe('runTurn 的用量传递', () => {
     if (done?.type !== 'done') throw new Error('没有 done 事件');
     expect(done.usage).toEqual({ promptTokens: 0, completionTokens: 12 });
   });
+});
+
+it('拒绝将其他人的明确转写标记清洗后存到当前角色名下，保留普通提及', () => {
+  const { instance, room, scene } = fixtures();
+  const make = (content: string) =>
+    createCharacterMessage({
+      roomId: room.id,
+      sceneId: scene.id,
+      turnId: 'turn',
+      speakerInstanceId: instance.id,
+      speakerName: instance.displayName,
+      otherSpeakerNames: ['阿青', '玩家'],
+      content,
+    });
+  for (const content of [
+    '【阿青】是我的。',
+    '意图：回答\n阿青：是我的。',
+    '我的。\n玩家：真的吗？',
+    '【秦娘】【阿青】走吧',
+  ])
+    expect(() => make(content)).toThrow('发言标记');
+  expect(make('我听阿青说过。').content).toBe('我听阿青说过。');
+});
+
+it('实际 API 输出参数不超过上下文剩余空间', async () => {
+  const model = provider(null);
+  const chat = model.chat;
+  let sent = 0,
+    used = 0;
+  model.chat = (messages, params, signal) => {
+    sent = params?.maxTokens ?? 0;
+    return chat(messages, params, signal);
+  };
+  for await (const event of runTurn(
+    { ...fixtures(), history: [], playerInput: '下雨了。', budget: { maxTokens: 6000, reserveForReply: 2000 } },
+    model,
+    { params: { maxTokens: 10000 } },
+  )) {
+    if (event.type === 'prompt') used = event.prompt.report.usedTokens;
+  }
+  expect(used).toBeGreaterThan(0);
+  expect(sent).toBe(6000 - used);
 });

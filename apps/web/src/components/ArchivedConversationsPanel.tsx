@@ -61,7 +61,7 @@ export function ArchivedConversationsPanel(props: Props) {
           : `当前世界「${props.worldTitle ?? '名称未提供'}」 · ${props.archivedConversations.length} 条归档对话`}
       </p>
       <p className="hint">
-        归档时，情绪、关系与记忆已回滚到这条对话开始前。正文保留在这里供回顾，无法取消归档；继续聊天需要开新对话。正文导出为
+        归档时，记忆已回滚到这条对话开始前。正文保留在这里供回顾，无法取消归档；继续聊天需要开新对话。正文导出为
         Markdown，与可导入的封存备份不同。
       </p>
       {props.archivedConversations.length === 0 ? (

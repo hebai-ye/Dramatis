@@ -102,11 +102,11 @@ export const ADMIN_TOOLS: readonly ToolDefinition[] = [
           nickname: { type: 'string', description: '角色对玩家的自称，可留空' },
           description: {
             type: 'string',
-            description: `外貌、身份、来头；${String(CARD_DESCRIPTION_MAX_SENTENCES)} 句话以内，越短主对话越聚焦`,
+            description: `身份、当下处境、自己的目标与关系起点；${String(CARD_DESCRIPTION_MAX_SENTENCES)} 句话以内，越短主对话越聚焦`,
           },
           personality: {
             type: 'string',
-            description: `性格；2～${String(CARD_PERSONALITY_MAX_SENTENCES)} 句话以内`,
+            description: `性格、说话节奏及压力下的具体反应；2～${String(CARD_PERSONALITY_MAX_SENTENCES)} 句话以内`,
           },
           tags: { type: 'array', items: { type: 'string' }, description: '标签' },
         },
@@ -136,8 +136,12 @@ export const ADMIN_TOOLS: readonly ToolDefinition[] = [
               properties: {
                 entryId: { type: 'string', description: '修改必填原条目 ID，新建省略' },
                 title: { type: 'string' },
-                keys: { type: 'array', items: { type: 'string' }, description: '触发关键词' },
-                content: { type: 'string', description: '命中后插入的设定正文' },
+                keys: {
+                  type: 'array',
+                  items: { type: 'string' },
+                  description: '对话中能自然出现的具体称呼和别名，避免泛词',
+                },
+                content: { type: 'string', description: '命中后插入的独立事实、知情范围和可感知的影响' },
                 constant: { type: 'boolean', description: '常驻条目，不需要关键词' },
                 order: { type: 'number', description: '排序权重，默认 100' },
               },

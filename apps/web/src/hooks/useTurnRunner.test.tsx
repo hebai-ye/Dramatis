@@ -14,6 +14,7 @@ const runtime = vi.hoisted(() => ({
   reloads: 0,
   reloadFails: false,
   directorCalls: 0,
+  limits: [] as number[],
   generationSpeakers: [] as string[],
   generationHistories: [] as string[][],
   intentModes: [] as Array<string | undefined>,
@@ -46,12 +47,17 @@ vi.mock('@dramatis/core', async (importOriginal) => {
       runtime.observerIds.push(query.observerId);
       return { selected: [] };
     },
-    runTurn: async function* (input: {
-      instance: CharacterInstance;
-      history: Message[];
-      intent?: string;
-      intentMode?: string;
-    }) {
+    runTurn: async function* (
+      input: {
+        instance: CharacterInstance;
+        history: Message[];
+        intent?: string;
+        intentMode?: string;
+      },
+      _provider: unknown,
+      options: { params: { maxTokens: number } },
+    ) {
+      runtime.limits.push(options.params.maxTokens);
       runtime.generationSpeakers.push(input.instance.displayName);
       runtime.generationHistories.push(input.history.map((message) => message.speakerName));
       runtime.intentModes.push(input.intentMode);
@@ -282,6 +288,7 @@ beforeEach(() => {
   runtime.reloads = 0;
   runtime.reloadFails = false;
   runtime.directorCalls = 0;
+  runtime.limits = [];
   runtime.generationSpeakers = [];
   runtime.generationHistories = [];
   runtime.intentModes = [];
@@ -380,8 +387,23 @@ describe('一轮多人自动生成', () => {
     const prompt = await api.prepareBridgeReply({
       pendingTurn: { ...pendingTurn, nextIndex: 1 },
       history: [
-        { role: 'player', speakerName: '旅人', content: pendingTurn.playerText } as Message,
-        { role: 'character', speakerName: '秦娘', content: '「先听我说。」' } as Message,
+        line({
+          id: PLAYER_LINE_ID,
+          turnId: pendingTurn.turnId,
+          createdAt: nowIso(),
+          role: 'player',
+          speakerName: '旅人',
+          content: pendingTurn.playerText,
+        }),
+        line({
+          id: QIN_LINE_ID,
+          turnId: pendingTurn.turnId,
+          createdAt: nowIso(),
+          role: 'character',
+          speakerName: '秦娘',
+          speakerInstanceId: pendingTurn.speakerIds[0],
+          content: '「先听我说。」',
+        }),
       ],
     });
     expect(runtime.generationSpeakers).toEqual(['秦娘', '陈九']);
@@ -402,8 +424,23 @@ describe('一轮多人自动生成', () => {
     const prompt = await api.prepareBridgeReply({
       pendingTurn: { ...pendingTurn, nextIndex: 1 },
       history: [
-        { role: 'player', speakerName: '旅人', content: pendingTurn.playerText } as Message,
-        { role: 'character', speakerName: '秦娘', content: '「先听我说。」' } as Message,
+        line({
+          id: PLAYER_LINE_ID,
+          turnId: pendingTurn.turnId,
+          createdAt: nowIso(),
+          role: 'player',
+          speakerName: '旅人',
+          content: pendingTurn.playerText,
+        }),
+        line({
+          id: QIN_LINE_ID,
+          turnId: pendingTurn.turnId,
+          createdAt: nowIso(),
+          role: 'character',
+          speakerName: '秦娘',
+          speakerInstanceId: pendingTurn.speakerIds[0],
+          content: '「先听我说。」',
+        }),
       ],
     });
     expect(runtime.intentModes).toEqual(['reply', 'hold_back']);
@@ -572,6 +609,8 @@ describe('改归属：与重抽同一个事务（顺序 77）', () => {
 
     expect(updates.map((item) => item.id)).toEqual([CHEN_LINE_ID]);
     expect(updates[0]?.patch.speakerInstanceId).toBe(a.id);
+    expect(updates[0]?.patch).toHaveProperty('intent', undefined);
+    expect(updates[0]?.patch).toHaveProperty('intentSource', undefined);
     expect(reverted).toEqual(['T1']);
     expect(analyses).toEqual(['T1']);
     expect(errors.at(-1)).toBeNull();
@@ -660,4 +699,39 @@ describe('回复版本', () => {
     expect(reverted).toEqual(['T1']);
     expect(analyses).toEqual(['T1']);
   });
+});
+
+it.each([
+  [20, 5000],
+  [21, 7000],
+  [100, 7000],
+  [101, 10000],
+  [200, 10000],
+] as const)('第 %i 轮多人发送，每人独立传递 %i token 上限', async (round, limit) => {
+  const { api, options } = harness(false, (actors) =>
+    Array.from({ length: round - 1 }, (_, i) =>
+      twoSpeakerTurn(actors).map((msg) => ({ ...msg, id: messageId(newId()), turnId: `t${i}` })),
+    ).flat(),
+  );
+  if (options.providers.active) options.providers.active.maxTokens = 65536;
+  await api.handleSend('你们怎么看？');
+  expect(runtime.limits).toEqual([limit, limit]);
+});
+it('重抽早期的一轮不会把未来发言算进历史或额度', async () => {
+  const { api } = harness(false, (actors) => [
+    ...twoSpeakerTurn(actors),
+    ...Array.from({ length: 21 }, (_, i) =>
+      line({
+        id: messageId(newId()),
+        role: 'player',
+        speakerName: '以后的玩家',
+        content: '后来的事',
+        turnId: `future${i}`,
+        createdAt: nowIso(),
+      }),
+    ),
+  ]);
+  await api.handleRegenerate(CHEN_LINE_ID);
+  expect(runtime.generationHistories[0]).toEqual(['旅人', '秦娘']);
+  expect(runtime.limits).toEqual([5000]);
 });

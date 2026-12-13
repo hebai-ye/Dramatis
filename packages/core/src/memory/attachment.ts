@@ -9,7 +9,7 @@
  * 这一版把那个构想落成**三层**，常驻的部分只有索引：
  *
  * ```
- * ① 关系现状   一句话：他此刻怎么看待你            ≤ 60 字
+ * ① 旧版关系字段保留为空，不参与提示词。
  * ② 时间线索引 每章一行：标题 + 一句话 + 关键词    ≤ 600 字
  * ③ 记忆索引   每条印象一行：关键词 + 半句话        ≤ 1000 字
  * ```
@@ -32,7 +32,6 @@
 
 import type { Card } from '../model/card.js';
 import type { ConversationId, EventId } from '../model/ids.js';
-import { PLAYER } from '../model/ids.js';
 import type { CharacterInstance, Relationship } from '../model/instance.js';
 import type { MemoryEvent } from '../model/message.js';
 import type { ChapterSummary } from './summary.js';
@@ -65,7 +64,7 @@ export interface MemoryAttachment {
   fromConversationId: ConversationId;
   fromConversationTitle: string;
   builtAt: string;
-  /** ① 关系现状：一句话。 */
+  /** 旧存档兼容字段，不渲染。 */
   relation: string;
   /** ② 时间线索引。 */
   timeline: AttachmentTimelineLine[];
@@ -84,7 +83,7 @@ export interface BuildAttachmentInput {
   fromConversationId: ConversationId;
   fromConversationTitle: string;
   builtAt?: string;
-  /** 这个角色对玩家的关系边；没有就写「还没建立起明确的看法」。 */
+  /** 仅兼容旧调用，已忽略。 */
   relationship?: Pick<Relationship, 'trust' | 'affinity' | 'fear' | 'respect' | 'tension'> | null;
   chapters: readonly { id: string; title: string; summary: string; at: string; keywords?: readonly string[] }[];
   /** 印象（合并出来的粗粒度记忆）；没有印象时调用方传高重要度的那几条。 */
@@ -163,12 +162,10 @@ export function buildCardMemoryAttachment(input: BuildCardMemoryAttachmentInput)
 
   if (candidates.length === 0 && chapters.length === 0) return null;
 
-  const relationship = instance.relationships.find((edge) => edge.target === PLAYER) ?? null;
   const attachment = buildMemoryAttachment({
     fromConversationId: input.sourceConversation.id,
     fromConversationTitle: input.sourceConversation.title,
     ...(input.builtAt === undefined ? {} : { builtAt: input.builtAt }),
-    relationship,
     chapters: chapters.map((chapter) => ({
       id: chapter.id,
       title: chapter.title,
@@ -264,7 +261,7 @@ export function buildMemoryAttachment(input: BuildAttachmentInput): MemoryAttach
   const budget = { ...DEFAULT_BUDGET, ...input.budgets };
   const extra = [...(input.extraKeywords ?? [])];
 
-  const relation = clip(describeRelation(input.relationship), budget.relation);
+  const relation = ''; // 保留旧版存档字段，不再从评分生成评价。
 
   const timelineAll: AttachmentTimelineLine[] = input.chapters.map((chapter) => {
     // 章标题本身就是最好的关键词（「雨夜」「货栈那一场」）——直接当额外词喂进去，
@@ -345,10 +342,10 @@ export function buildMemoryAttachment(input: BuildAttachmentInput): MemoryAttach
  * 附件 → 给模型看的那段文本（三层，短的）。
  *
  * 紧接在角色卡后面注入（27c 接装配），所以**每一行都要值得那几个 token**：
- * 关系一句话、时间线一节、记忆索引一节，都不展开正文。
+ * 时间线与记忆索引，都不展开正文。
  */
 export function renderAttachment(attachment: MemoryAttachment): string {
-  const lines = [`【你记得的事·索引】（来自「${attachment.fromConversationTitle}」）`, `· ${attachment.relation}`];
+  const lines = [`【你记得的事·索引】（来自「${attachment.fromConversationTitle}」）`];
   if (attachment.timeline.length > 0) {
     lines.push('· 经过的几段：');
     for (const item of attachment.timeline) lines.push(`  - ${item.label}：${item.line}`);

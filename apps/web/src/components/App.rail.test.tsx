@@ -83,6 +83,7 @@ vi.mock('react', async (original) => ({
   ...(await original<typeof import('react')>()),
   useState: runtime.state,
   useRef: (initial: unknown) => runtime.ref(initial),
+  useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
   useMemo: (factory: () => unknown, deps: readonly unknown[]) => runtime.memo(factory(), deps),
   useCallback: (callback: unknown, deps: readonly unknown[]) => runtime.memo(callback, deps),
   useEffect: runtime.effect,

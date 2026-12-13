@@ -118,7 +118,6 @@ it.each([
     busy: false,
     ready: true,
     archived: false,
-    unlimitedPrompt: '',
     onSend: vi.fn(),
     onFocusConsumed: consumed,
   };
@@ -166,7 +165,6 @@ it('找不到目标也消费请求，避免永久阻断流式跟随', () => {
     busy: false,
     ready: true,
     archived: false,
-    unlimitedPrompt: '',
     onSend: vi.fn(),
     focus: { id: messageId('gone'), seq: 2, conversationId: conversation.id, settled: true },
     onFocusConsumed: consumed,

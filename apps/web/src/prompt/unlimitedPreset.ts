@@ -20,10 +20,6 @@ import raw from './unlimited-preset.txt?raw';
  * 不再成立，这是用户的明确选择，不是回归。要改回去就得走另一条路（服务端按账户下发 /
  * 加密同步），那两案记在 TASKS 顺序 68b 与本文档的讨论里。
  *
- * ## 它怎么进提示词
- *
- * `assemblePrompt` 收的是调用方给的字符串（`AssembleInput.unlimitedPrompt`），core 不读文件。
- * 应用侧只有两个入口：`App.tsx` 把这份正文交给菜单做「配没配好」的判断，
- * `useTurnRunner.ts` 在真正生成时把它塞进装配输入。模式关着、或正文为空，就不加块。
+ * 由 chat-books.ts 构造只读、常驻的内置世界书。挂载时与普通条目一起参与预算分配。
  */
 export const UNLIMITED_PROMPT = raw.trim();

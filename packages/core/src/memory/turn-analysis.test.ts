@@ -54,7 +54,7 @@ const messages = [
 ];
 
 describe('buildTurnAnalysisMessages', () => {
-  it('一份提示词里同时要记忆与状态变化', () => {
+  it('仅请求记忆，不推演状态变化', () => {
     const built = buildTurnAnalysisMessages({
       scene,
       cast: [actor('秦娘'), actor('陈九')],
@@ -66,8 +66,8 @@ describe('buildTurnAnalysisMessages', () => {
     expect(body).toContain('在场角色：秦娘、陈九');
     expect(body).toContain('summary');
     expect(body).toContain('observations');
-    expect(body).toContain('updates');
-    expect(body).toContain('deltaValence');
+    expect(body).not.toContain('updates');
+    expect(body).not.toContain('deltaValence');
   });
 });
 

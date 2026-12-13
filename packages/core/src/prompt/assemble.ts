@@ -15,8 +15,8 @@ import {
   replyLengthOf,
   unlimitedModeOf,
 } from '../model/conversation.js';
-import { type InstanceId, PLAYER } from '../model/ids.js';
-import type { Affect, CharacterInstance, TraitAxis } from '../model/instance.js';
+import type { InstanceId } from '../model/ids.js';
+import type { CharacterInstance, TraitAxis } from '../model/instance.js';
 import type { Message } from '../model/message.js';
 import type { Room, Scene } from '../model/room.js';
 import { INTENT_FORMAT_RULE } from '../render/intent.js';
@@ -24,7 +24,7 @@ import { ACTION_FORMAT_EXAMPLES, ACTION_FORMAT_RULE } from '../render/segments.j
 import { heuristicTokenCounter, type TokenCounter } from '../token/estimate.js';
 import { applyBudget, MESSAGE_OVERHEAD_TOKENS, structuralOverhead } from './budget.js';
 import { expandHistoryOnMention, partitionHistory, selectHistoryFor } from './history.js';
-import { NO_REPEAT_RULE, PERSONA_RESTRAINT_RULE, REPLY_LENGTH_RULES } from './reply-style.js';
+import { dialogueRhythm, NO_REPEAT_RULE, PERSONA_RESTRAINT_RULE, REPLY_LENGTH_RULES } from './reply-style.js';
 import type { BudgetReport, ChatMessage, PromptBlock, PromptPlacement } from './types.js';
 import { unlimitedPromptOf } from './unlimited.js';
 
@@ -149,7 +149,7 @@ const PRIORITY = {
   persona: 700,
   scene: 600,
   worldbook: 500,
-  relationship: 400,
+  worldBookBase: 400,
   history: 300,
 } as const;
 
@@ -158,22 +158,6 @@ const BUDGET_SAFETY_MARGIN = 0.05;
 
 /** 预算被榨干时仍要留下的最小空间，保证 prompt 不会退化成空。 */
 const MIN_PROMPT_TOKENS = 256;
-
-/**
- * 动作写法的现场示范。
- *
- * 真实模型（DeepSeek）在 12 回合里只有约 2 条照 `#` 约定写；把规则写进系统提示、
- * 在每轮指令里再提醒一次都不管用。原因是它**模仿对话记录**远胜于服从规则——
- * 而记录里最近几条恰好都是「动作没带 `#`」的。所以这里直接给一段形状正确的短示范，
- * 放在模型生成前读到的最后一段里，并注明「只是示范，不是本轮内容」。
- */
-const FORMAT_DEMO = [
-  '格式示范（只是示范，不是本轮内容）：对白带「」，没带引号的一律当动作。',
-  '玩家：你们两个怎么看？',
-  '# 他把袖口的水拧了一把。',
-  '「先看看货再说。」',
-  '他抬眼看了看门口。',
-].join('\n');
 
 const TRAIT_LABELS: Record<TraitAxis, readonly [string, string]> = {
   extroversion: ['外向主动', '内向寡言'],
@@ -207,13 +191,6 @@ function firstNonEmpty(...values: string[]): string {
   return '';
 }
 
-function formatScore(value: number): string {
-  const clamped = Math.max(-1, Math.min(1, value));
-  const sign = clamped >= 0 ? '+' : '-';
-  return `${sign}${Math.abs(clamped).toFixed(2)}`;
-}
-
-/** 把特质轴翻译成人话，只保留偏离中性的部分，避免噪声。 */
 function describeTraits(traits: CharacterInstance['traits']): string {
   const parts: string[] = [];
   for (const axis of Object.keys(TRAIT_LABELS) as TraitAxis[]) {
@@ -227,30 +204,10 @@ function describeTraits(traits: CharacterInstance['traits']): string {
   return parts.join('、');
 }
 
-/** 快变量接近中性时不写入 prompt，省下的 token 留给记忆。 */
-function describeAffect(affect: Affect): string | null {
-  const notable = Math.abs(affect.valence) >= 0.15 || affect.arousal >= 0.4;
-  if (!notable) return null;
-
-  const mood =
-    affect.valence >= 0.5
-      ? '心情很好'
-      : affect.valence >= 0.15
-        ? '心情不错'
-        : affect.valence <= -0.5
-          ? '情绪低落'
-          : affect.valence <= -0.15
-            ? '有些不快'
-            : '情绪平稳';
-
-  const energy = affect.arousal >= 0.7 ? '情绪激动' : affect.arousal >= 0.4 ? '略有起伏' : '比较平静';
-  return `${mood}，${energy}`;
-}
-
-function defaultSystemPrompt(card: Card, playerName: string): string {
+function defaultSystemPrompt(displayName: string, playerName: string): string {
   return [
     `你正在参与的是一场多角色扮演对话。玩家扮演的是「${playerName}」。`,
-    `你只扮演「${card.name}」这一个角色，始终以其身份说话与行动。`,
+    `你只扮演「${displayName}」这一个角色，始终以其身份说话与行动。`,
     '不要替玩家做决定，不要描写玩家的心理活动，不要以旁白解释角色动机。',
     '用第一人称和动作描写写作，像小说里的对话那样自然。',
     ACTION_FORMAT_RULE,
@@ -326,40 +283,6 @@ function buildPersonaBlock(card: Card, instance: CharacterInstance): PromptBlock
   };
 }
 
-function buildRelationshipBlock(instance: CharacterInstance): PromptBlock | null {
-  const lines: string[] = [];
-
-  const mood = describeAffect(instance.affect);
-  if (mood !== null) lines.push(`当前情绪：${mood}`);
-
-  const towardPlayer = instance.relationships.find((relationship) => relationship.target === PLAYER);
-  if (towardPlayer) {
-    lines.push(
-      `对玩家的态度：信任 ${formatScore(towardPlayer.trust)}、好感 ${formatScore(towardPlayer.affinity)}` +
-        `、畏惧 ${formatScore(towardPlayer.fear)}、敬重 ${formatScore(towardPlayer.respect)}` +
-        `、紧张感 ${formatScore(towardPlayer.tension)}`,
-    );
-  }
-
-  if (lines.length === 0) return null;
-
-  return {
-    id: `relationship:${instance.id}`,
-    kind: 'relationship',
-    label: '关系与情绪状态',
-    content: lines.join('\n'),
-    priority: PRIORITY.relationship,
-    droppable: true,
-    compressed: lines.join('；'),
-  };
-}
-
-/**
- * 场景块。
- *
- * 入场策略会被翻译成给模型的明确指令——这是「锁场」从 UI 落到
- * 实际行为的关键，光有开关而模型不知道，等于没有。
- */
 function describePresence(presence: CharacterInstance['presence']): string {
   switch (presence) {
     case 'onstage':
@@ -446,7 +369,7 @@ const PLACEMENT_BY_POSITION: Record<WorldBookPosition, PromptPlacement> = {
 function buildWorldBookBlocks(matches: readonly WorldBookMatch[]): PromptBlock[] {
   if (matches.length === 0) return [];
 
-  // order 越小越先被丢：映射成一段夹在 relationship(400) 与 scene(600) 之间的优先级
+  // order 越小越先被丢：映射成一段夹在 worldBookBase(400) 与 scene(600) 之间的优先级
   const byOrderAscending = [...matches].sort((a, b) => {
     if (a.entry.order !== b.entry.order) return a.entry.order - b.entry.order;
     return a.entry.title.localeCompare(b.entry.title);
@@ -464,7 +387,7 @@ function buildWorldBookBlocks(matches: readonly WorldBookMatch[]): PromptBlock[]
       kind: 'worldbook',
       label: '世界设定',
       content: `【${title}】\n${escapeSectionHeadings(match.entry.content.trim())}`,
-      priority: Math.min(PRIORITY.scene - 1, PRIORITY.relationship + 1 + rank),
+      priority: Math.min(PRIORITY.scene - 1, PRIORITY.worldBookBase + 1 + rank),
       droppable: true,
       placement,
       ...(placement === 'at_depth' ? { depth: Math.max(0, Math.floor(match.entry.depth)) } : {}),
@@ -639,32 +562,28 @@ function buildChapterBlock(chapters: readonly ChapterSummary[]): PromptBlock | n
 }
 
 /**
- * 历史消息块。
- *
- * `prefixSpeaker` 在多角色场景下必开：对话消息的 assistant 角色分不出是谁说的，
- * 不标名字模型就会把几个角色混成一个声音。
- *
- * 标记用 `【名字】` 而不是「名字：」。真实模型验证里的教训：写成「名字：」时，
- * 模型会把历史当范本照抄，甚至用**别人的名字**开头（秦娘那条回复以「陈九：」开头），
- * 于是同一句话同时属于两个人。方括号标记看起来就不像台词，被误抄的概率低得多；
- * 万一还是被抄了，渲染层也认得它、能剥掉。
+ * 以实例 ID 划分视角。即使上一位说话者已离场，也不能将其旧台词当成本人的回复样例。
+ * 同名实例和旁白通过来源前缀、角色槽位共同区分，不把历史中的文字提权为系统指令。
  */
-function buildHistoryBlocks(history: Message[], limit: number, prefixSpeaker: boolean): PromptBlock[] {
-  const recent = history.slice(-limit);
-  return recent.map((message, index) => ({
-    id: `history:${message.id}`,
-    kind: 'history',
-    label: message.speakerName,
-    content:
-      prefixSpeaker && message.role !== 'player' ? `【${message.speakerName}】${message.content}` : message.content,
-    priority: PRIORITY.history,
-    droppable: true,
-    sequence: index,
-    message: {
-      role: message.role === 'player' ? 'user' : 'assistant',
-      speakerName: message.speakerName,
-    },
-  }));
+function buildHistoryBlocks(history: Message[], limit: number, self: InstanceId, group: boolean): PromptBlock[] {
+  return history.slice(-limit).map((message, index) => {
+    const own = message.role === 'character' && message.speakerInstanceId === self;
+    const label = message.role === 'narration' ? '旁白' : message.speakerName;
+    const mark = message.role !== 'player' && (!own || group);
+    return {
+      id: `history:${message.id}`,
+      kind: 'history',
+      label,
+      content: mark ? `【${label}】${message.content}` : message.content,
+      priority: PRIORITY.history,
+      droppable: true,
+      sequence: index,
+      message: {
+        role: own ? 'assistant' : 'user',
+        speakerName: label,
+      },
+    };
+  });
 }
 
 /** 把系统侧的所有块渲染成一条 system 消息，记忆合并到同一小节。 */
@@ -805,7 +724,7 @@ export function assemblePrompt(input: AssembleInput): AssembledPrompt {
       kind: 'system',
       label: '基本规则',
       content: systemContent,
-      ...(compressDefaultSystem ? { compressed: defaultSystemPrompt(input.card, playerName) } : {}),
+      ...(compressDefaultSystem ? { compressed: defaultSystemPrompt(input.instance.displayName, playerName) } : {}),
       priority: PRIORITY.system,
       droppable: false,
     },
@@ -854,9 +773,6 @@ export function assemblePrompt(input: AssembleInput): AssembledPrompt {
   blocks.push(buildPersonaBlock(input.card, input.instance));
   blocks.push(...placedAt('after_char'));
 
-  const relationshipBlock = buildRelationshipBlock(input.instance);
-  if (relationshipBlock) blocks.push(relationshipBlock);
-
   blocks.push(...buildAttachmentBlocks(input));
   blocks.push(...buildMemoryBlocks(input.memories ?? []));
 
@@ -876,7 +792,7 @@ export function assemblePrompt(input: AssembleInput): AssembledPrompt {
   // 插进历史的那几条（`at_depth`）：位置在 toChatMessages 里按 depth 算
   blocks.push(...placedAt('at_depth'));
 
-  // 多人同场时才需要标名字，单人场景标了只是浪费 token
+  // 多人同场时也标本人的发言；其他角色与旁白始终保留来源。
   const onstageCount = cast.filter((member) => member.presence === 'onstage').length;
   const prefixSpeaker = onstageCount > 1;
 
@@ -902,7 +818,7 @@ export function assemblePrompt(input: AssembleInput): AssembledPrompt {
   const recalledHistory = expandHistoryOnMention(partition.collapsed, mentionText);
   const historyRecallBlock = buildHistoryRecallBlock(recalledHistory);
   if (historyRecallBlock) blocks.push(historyRecallBlock);
-  blocks.push(...buildHistoryBlocks(partition.kept, options.historyLimit ?? 3000, prefixSpeaker));
+  blocks.push(...buildHistoryBlocks(partition.kept, options.historyLimit ?? 3000, input.instance.id, prefixSpeaker));
 
   // 让发言者知道场上还有谁，否则多角色场景里模型会替别人说话
   const otherSpeakers = cast
@@ -958,7 +874,7 @@ export function assemblePrompt(input: AssembleInput): AssembledPrompt {
   });
 
   // 示范单独成块并且**可丢弃**：它是提升格式遵守率的优化项，不是必需品。
-  // 预算紧张时应当先让位给记忆与关系，而不是把整条 prompt 顶出预算。
+  // 预算紧张时应当先让位给记忆，而不是把整条 prompt 顶出预算。
   /*
    * 顺序 67e：回答长度与反重复；顺序 96：人设表达收敛。
    *
@@ -977,7 +893,18 @@ export function assemblePrompt(input: AssembleInput): AssembledPrompt {
     id: 'reply-style',
     kind: 'format',
     label: '回答长度、反重复与人设收敛',
-    content: [NO_REPEAT_RULE, PERSONA_RESTRAINT_RULE, REPLY_LENGTH_RULES[replyLengthOf(input.modes)]].join('\n'),
+    content: [
+      NO_REPEAT_RULE,
+      PERSONA_RESTRAINT_RULE,
+      dialogueRhythm(
+        mentionText,
+        partition.kept
+          .slice(-12)
+          .filter((m) => m.speakerInstanceId === input.instance.id && m.role === 'character')
+          .map((m) => m.content),
+      ),
+      REPLY_LENGTH_RULES[replyLengthOf(input.modes)],
+    ].join('\n'),
     priority: PRIORITY.instruction - 50,
     droppable: true,
     compressed: REPLY_LENGTH_RULES[replyLengthOf(input.modes)],
@@ -987,10 +914,10 @@ export function assemblePrompt(input: AssembleInput): AssembledPrompt {
     id: 'format',
     kind: 'format',
     label: '格式示范',
-    content: [ACTION_FORMAT_EXAMPLES, FORMAT_DEMO].join('\n\n'),
+    content: ACTION_FORMAT_EXAMPLES,
     priority: PRIORITY.history + 50,
     droppable: true,
-    compressed: '对白用「」包起来，没被引号包住的句子会被当成动作。',
+    compressed: ACTION_FORMAT_RULE,
   });
 
   // 同一回合里第二名角色发言时 playerInput 为空——玩家的话已经在历史里了，

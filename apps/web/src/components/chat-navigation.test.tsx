@@ -147,7 +147,6 @@ function mainProps(extra: Partial<ComponentProps<typeof MainChat>> = {}): Compon
     onEdit: vi.fn(),
     onDelete: vi.fn(),
     onChangeModes: vi.fn(),
-    unlimitedPrompt: '',
     onOpenScene: vi.fn(),
     onDropInstance: vi.fn(),
     onReassign: vi.fn(),

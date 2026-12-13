@@ -156,6 +156,7 @@ export async function applyBridgeAnalysis(input: {
     participants: context.participants,
     source: context.source,
     raw: input.raw,
+    mode: 'memory',
   });
 }
 

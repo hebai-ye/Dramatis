@@ -6,6 +6,7 @@ import {
   nowIso,
   type RoomId,
   type SceneId,
+  type WorldBookId,
 } from './ids.js';
 import type { Affect, CharacterInstance, Relationship } from './instance.js';
 
@@ -27,6 +28,8 @@ export type ConversationKind = 'main' | 'side';
  * 对话模式决定「此刻的发言节奏」。
  */
 export interface ConversationModes {
+  /** 相对世界默认书单的对话级差异。未覆盖的世界书继续跟随世界。 */
+  bookMounts?: { add: WorldBookId[]; remove: WorldBookId[] };
   /** 是否所有角色都必须等主角发言之后才能发言。 */
   playerFirst: boolean;
   /** 静默模式：主角长时间说话期间，其他角色只能做动作，不能开口。 */

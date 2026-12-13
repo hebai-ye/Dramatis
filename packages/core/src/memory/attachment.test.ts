@@ -143,7 +143,8 @@ describe('记忆附件：三层与预算（顺序 27b）', () => {
       impressions: [impression('这半个月我一直在替秦娘瞒着账房的事。', 0.6)],
     });
 
-    expect(attachment.relation).toContain('亲近');
+    expect(attachment.relation).toBe('');
+    expect(renderAttachment({ ...attachment, relation: '旧评价' })).not.toContain('旧评价');
     expect(attachment.timeline).toHaveLength(1);
     expect(attachment.timeline[0]?.keywords.length).toBeGreaterThan(0);
     expect(attachment.memories).toHaveLength(1);

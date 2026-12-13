@@ -19,6 +19,7 @@ import {
   type IntentMode,
   type IntentPlanEntry,
   isIntentFirst,
+  lastVoice,
   type Message,
   type MessageId,
   type MessageUsage,
@@ -33,17 +34,18 @@ import {
   runTurn,
   type Scene,
   scheduleSpeakers,
+  selectHistoryFor,
   selectTurnSpeakers,
   speakerLimitOf,
   turnsSinceLastSpoke,
-  unlimitedModeOf,
+  type WorldBook,
 } from '@dramatis/core';
 import { useCallback, useEffect, useRef } from 'react';
 import type { PendingBridgeTurn, WebBridgeState } from '../components/WebBridgePanel';
 import { saveBridge } from '../lib/bridge-store';
 import type { SubmitOutcome } from '../lib/chat-draft';
 import type { DramatisDb } from '../lib/db';
-import { replyTokenLimit } from '../lib/output-limit';
+import { generationRound, replyReserve, replyTokenLimit } from '../lib/output-limit';
 import type { ProvidersApi } from '../lib/providers';
 import { changeReply, parseIdeas } from '../lib/reply-options';
 import type { SessionApi } from '../lib/session';
@@ -57,7 +59,6 @@ import {
 } from '../lib/turn-bookkeeping';
 import type { UsageApi } from '../lib/usage';
 import { type BackgroundWorkerApi, MEMORY_BUDGET_TOKENS } from '../lib/worker';
-import { UNLIMITED_PROMPT } from '../prompt/unlimitedPreset';
 import type { Notice } from './useNotices';
 
 function toPromptMemory(recalled: RecalledForPrompt): PromptMemory {
@@ -87,6 +88,7 @@ function errorText(error: unknown): string {
 }
 
 export interface TurnRunnerOptions {
+  mountedBooks?: WorldBook[];
   db: DramatisDb | null;
   session: SessionApi;
   providers: ProvidersApi;
@@ -148,6 +150,7 @@ export interface TurnRunnerApi {
  * hook 内部使用，不返回，免得外面多出两条能绕过主循环的路。
  */
 export function useTurnRunner({
+  mountedBooks,
   db,
   session,
   providers,
@@ -193,6 +196,7 @@ export function useTurnRunner({
       speaker: CharacterInstance;
       card: Card;
       history: Message[];
+      turnId: string;
       playerInput: string;
       memories?: readonly PromptMemory[];
       /**
@@ -235,21 +239,19 @@ export function useTurnRunner({
        * **每条条目用自己的 `scanDepth`** 从末尾截取（没写就用全局默认 8 条），
        * 递归、group 与概率都在 `matchWorldBookEntries` 里处理。
        */
-      const scanLines = [...options.history.map((message) => message.content), options.playerInput];
-      const worldBookMatches = session.worldBooks.flatMap((book) => matchWorldBookEntries(book, { scanLines }));
+      const scanLines = selectHistoryFor(options.history, options.speaker.id).map((message) => message.content);
+      if (options.playerInput.trim()) scanLines.push(options.playerInput);
+      const worldBookMatches = (mountedBooks ?? session.worldBooks).flatMap((book) =>
+        matchWorldBookEntries(book, { scanLines }),
+      );
 
+      const limit = replyTokenLimit(generationRound(options.history, options.turnId));
       let accumulated = '';
       let usage: MessageUsage | null = null;
       // 推理流也算「模型自己的盘算」：它不肯按格式写意图时，这是唯一真实的计划来源
       let reasoning = '';
       let assembled: AssembledPrompt | null = null;
       const mentionText = options.mentionText ?? options.playerInput;
-      /*
-       * 无限制模式的正文是**仓库里固定的一份**（顺序 92；用户 2026-09-26 裁定，所有对话共用）。
-       * 直接从常量取——它随应用一起构建，不存在「刚粘好还没落库」那一拍。
-       * 仓库里那份文件为空时就是空串，模式开着也不会加块。
-       */
-      const unlimitedPrompt = UNLIMITED_PROMPT;
       for await (const event of runTurn(
         {
           card: options.card,
@@ -260,7 +262,7 @@ export function useTurnRunner({
             name: conversation?.playerName ?? world.playerName,
             description: conversation?.playerPersona ?? world.playerPersona,
           },
-          cast: instances,
+          cast: instances.filter((member) => scene.cast.includes(member.id) && member.deletedAt === null),
           history: options.history,
           playerInput: options.playerInput,
           worldBookMatches,
@@ -268,9 +270,8 @@ export function useTurnRunner({
           // 前情提要（P1-5）：早就不在窗口里的那几场戏，压成几行带过来
           chapters: session.chapters,
           attachmentSources: { memories: session.memories, chapters: session.allChapters },
-          modes: conversation?.modes,
-          // 无限制模式的正文（仓库里固定一份，顺序 92）；空串时装配不会加块
-          unlimitedPrompt,
+          // 旧开关由 chatBooks 迁为常驻世界书，不再覆盖静默或玩家先开口。
+          modes: conversation ? { ...conversation.modes, unlimited: false } : undefined,
           /*
            * 历史按场记覆盖收起（顺序 58）：这条对话的全部场景用来判断哪些原文已被场记覆盖、
            * 带上还没进章节的前几场场记；策略落在对话模式里（缺省 recap-aware / 40）；
@@ -283,15 +284,14 @@ export function useTurnRunner({
           ...(options.intent === undefined || options.intent === null
             ? {}
             : { intent: options.intent.intent, intentMode: options.intent.mode }),
-          budget: { maxTokens: profile.maxTokens, reserveForReply: profile.reserveForReply },
+          budget: { maxTokens: profile.maxTokens, reserveForReply: replyReserve(profile, limit) },
         },
         provider,
         {
-          // reserveForReply 只为提示词腾出空间，并不会限制供应商输出；
-          // 普通聊天模型单角色最多 512 token；推理模型的额度还包含隐藏推理，不硬截断。
+          // 同一回合共享档位，每人独立计量。推理模型可能把推理也计入输出。
           params: {
             temperature: profile.temperature,
-            maxTokens: replyTokenLimit(profile.model, profile.reserveForReply),
+            maxTokens: limit,
           },
           signal: options.signal,
         },
@@ -327,6 +327,7 @@ export function useTurnRunner({
       session.memories,
       session.scenes,
       session.worldBooks,
+      mountedBooks,
       world,
       setLastPrompt,
     ],
@@ -341,10 +342,17 @@ export function useTurnRunner({
         turnId,
         speakerInstanceId: speaker.id,
         speakerName: speaker.displayName,
+        otherSpeakerNames: [
+          ...instances
+            .filter((member) => member.id !== speaker.id && sceneValue.cast.includes(member.id))
+            .map((member) => member.displayName),
+          conversation?.playerName ?? world?.playerName ?? '玩家',
+          '玩家',
+        ],
         content,
         audience: sceneValue.cast,
       }),
-    [],
+    [instances, conversation?.playerName, world?.playerName],
   );
 
   /**
@@ -544,6 +552,7 @@ export function useTurnRunner({
         now,
       });
       const generated = await runGeneration({
+        turnId: pendingTurn.turnId,
         speaker,
         card,
         history,
@@ -644,9 +653,7 @@ export function useTurnRunner({
         return outcome;
       }
       const playerActionOnly = !hasSpeech(text);
-      const actionsOnly =
-        !unlimitedModeOf(conversation.modes) &&
-        (conversation.modes.silent || (conversation.modes.playerFirst && playerActionOnly));
+      const actionsOnly = conversation.modes.silent || (conversation.modes.playerFirst && playerActionOnly);
       /*
        * 没有 API Key 不再是死路：走**网页版桥接**——应用把提示词交给你，
        * 你贴进 DeepSeek 网页版，再把回复粘回来。第一次打开这个应用的人
@@ -683,7 +690,7 @@ export function useTurnRunner({
         conversationId: conversation.id,
         sceneId: scene.id,
         turnId,
-        speakerName: world.playerName,
+        speakerName: conversation.playerName ?? world.playerName,
         content: text,
         audience: scene.cast,
       });
@@ -705,16 +712,21 @@ export function useTurnRunner({
           });
         }
         // 只有真的说了话的那一轮才算「发言」：全程只做动作的角色不该被冷却压住
-        const spokeHistory = history.filter((message) => message.role !== 'character' || hasSpeech(message.content));
+        const sceneHistory = history.filter((message) => message.sceneId === scene.id && message.deletedAt === null);
+        const spokeHistory = sceneHistory.filter(
+          (message) => message.role !== 'character' || hasSpeech(message.content),
+        );
         const since = turnsSinceLastSpoke(spokeHistory, turnId);
-        const previousSpeakerId =
-          [...history].reverse().find((message) => message.role === 'character')?.speakerInstanceId ?? null;
+        const previousSpeakerId = lastVoice(sceneHistory);
 
         // 每个角色上一轮自己声明的意图（P1-6）：说自己「只是在看」的人，这一轮让一让
         const lastIntentByInstance = new Map<InstanceId, string>();
-        for (const message of history) {
+        for (const message of sceneHistory) {
           if (message.role !== 'character' || message.speakerInstanceId === null) continue;
-          if (message.intent === undefined) continue;
+          if (!message.intent) {
+            lastIntentByInstance.delete(message.speakerInstanceId);
+            continue;
+          }
           lastIntentByInstance.set(message.speakerInstanceId, message.intent);
         }
 
@@ -743,7 +755,7 @@ export function useTurnRunner({
          */
         const plan = await runIntentPlan({
           text,
-          history,
+          history: sceneHistory,
           scene,
           cast: eligibleCast,
           lastIntentByInstance,
@@ -758,6 +770,7 @@ export function useTurnRunner({
         const selection = selectTurnSpeakers({
           playerInput: text,
           eligibleCast,
+          previousSpeakerId: observing || playerActionOnly ? null : previousSpeakerId,
           schedule,
           plan,
           maxSpeakers,
@@ -794,6 +807,7 @@ export function useTurnRunner({
               : { intent: selected.intent ?? '', mode: selected.mode };
           const hasPlannedIntent = selected.intent !== null && selected.intent.trim() !== '';
           const generation = await runGeneration({
+            turnId,
             speaker,
             card: speakerCard,
             history: first && !observing ? history : continuedHistory,
@@ -917,18 +931,18 @@ export function useTurnRunner({
           await waitForStreamHandoff('main', line.id, controller.signal);
         }
 
-        // 一轮分析（记忆 + 状态变化）合成一次调用，不阻塞对话；负载只存 id，内容现取
+        // 一轮分析（提取记忆）合成一次调用，不阻塞对话；负载只存 id，内容现取
         await usage.reload();
         /*
          * 网页版桥接下不排后台任务：这里没有模型可用，排进去只会变成一条失败记录。
-         * 记忆与情绪的落库改由桥接的第二步承担（用户贴回来时当场写）。
+         * 记忆的落库改由桥接的第二步承担（用户贴回来时当场写）。
          */
         if (manual) return outcome;
         // 让后台看一眼这一场要不要压场记（够不够由后台判断，不够不会发调用）
         await enqueueSceneSummary(scene, turnId);
         // 再看一眼这一条对话的记忆该不该合并（顺序 27a；同样由后台判断阈值）
         await enqueueMemoryConsolidation();
-        // 熔断时不再排后台任务：这一轮照常生成，但不写记忆、不推演状态
+        // 熔断时不再排后台任务：这一轮照常生成，但不写记忆
         if (burned) {
           setWarnings([
             {
@@ -1067,7 +1081,7 @@ export function useTurnRunner({
    * 2. **这一位看到的东西和发送时一样**：同轮里排在他前面的消息（玩家那句 + 先开口的
    *    别人）仍然作为历史交给他，并且和发送路径同一条规矩——前面已经有人说过话时
    *    `playerInput` 留空（玩家那句已经在历史里，不能再当一次「本轮输入」塞一遍）。
-   * 3. **这一轮的后台写入照样全部重算**：清任务幂等键、撤销该轮已落盘的记忆与情绪变化、
+   * 3. **这一轮的后台写入照样全部重算**：清任务幂等键、撤销该轮已落盘的记忆变化、
    *    再重新排一次分析。保留别人的回复 ≠ 保留照着旧内容抽出来的记忆。
    *
    * 写入顺序（顺序 77 留下的原子性）：**先把新回复落地**（一条记录、单次 put），再做
@@ -1120,7 +1134,7 @@ export function useTurnRunner({
       );
       const spokeEarlier =
         playerMessage.role === 'narration' || earlierInTurn.some((message) => message.role === 'character');
-      const earlierHistory = messages.filter((message) => message.turnId !== target.turnId);
+      const earlierHistory = messages.slice(0, targetIndex).filter((message) => message.turnId !== target.turnId);
       const historyForTurn = spokeEarlier ? [...earlierHistory, ...earlierInTurn] : earlierHistory;
       const controller = new AbortController();
       abortRef.current = controller;
@@ -1149,9 +1163,14 @@ export function useTurnRunner({
               ? { intent: target.intent, mode: 'reply' as const }
               : null;
           const generation = await runGeneration({
+            turnId: target.turnId,
             speaker,
             card: speakerCard,
             history: historyForTurn,
+            turnPosition: {
+              index: earlierInTurn.filter((m) => m.role === 'character').length + 1,
+              total: turnMessages.filter((m) => m.role === 'character').length,
+            },
             /*
              * 同轮已经有人说过话时 `playerInput` 留空（顺序 97）：玩家那句已经在
              * `historyForTurn` 里，再当一次「本轮输入」会在提示词里出现两遍。
@@ -1225,7 +1244,7 @@ export function useTurnRunner({
 
         /*
          * 新回复与这一轮的后台记录已经**在同一个事务里**落地（顺序 77）：清任务幂等键、
-         * 撤记忆与情绪都在 `session.rewriteTurn` 里面，要么都成、要么一条都不落。以前
+         * 撤记忆都在 `session.rewriteTurn` 里面，要么都成、要么一条都不落。以前
          * 这三步分开写，「回复换了、上一轮的情绪还在」这种半截状态是可能的。
          *
          * 只剩这一步在事务外：重排一次这一轮的分析。它失败不代表回复有问题，所以只报
@@ -1285,19 +1304,25 @@ export function useTurnRunner({
    *
    * 不只是换个名字——**这一轮的后台写入要重算**：谁说的话，抽取出来的视角记忆
    * 与关系变化都不一样。所以按重抽那条路径来：清掉该回合的队列记录、撤销已写入的
-   * 记忆与情绪变化，改完归属再重新排队。
+   * 记忆变化，改完归属再重新排队。
    */
   const handleReassignMessage = useCallback(
     async (id: MessageId, instanceId: InstanceId) => {
       if (!db || !world || !conversation) return;
       const target = messages.find((message) => message.id === id);
       const speaker = session.instances.find((instance) => instance.id === instanceId);
-      if (!target || !speaker || target.speakerInstanceId === instanceId) return;
+      if (
+        target?.role !== 'character' ||
+        !speaker ||
+        speaker.deletedAt !== null ||
+        target.speakerInstanceId === instanceId
+      )
+        return;
 
       setError(null);
 
       /*
-       * 顺序 77：改归属 + 清任务键 + 撤记忆与情绪走一个事务（`session.rewriteTurn`）。
+       * 顺序 77：改归属 + 清任务键 + 撤记忆走一个事务（`session.rewriteTurn`）。
        * 老实现这三步各写各的、还没有 try/catch——一步失败就抛出，库里留下半截状态，
        * 用户那边连一句可读的提示都没有。
        */
@@ -1306,7 +1331,25 @@ export function useTurnRunner({
         patched = await session.rewriteTurn({
           messageId: id,
           turnId: target.turnId,
-          patch: { speakerInstanceId: speaker.id, speakerName: speaker.displayName },
+          patch: {
+            speakerInstanceId: speaker.id,
+            speakerName: speaker.displayName,
+            // 转移的是对白；旧发言人的意图不能参与新发言人的下一轮分配。
+            intent: undefined,
+            intentSource: undefined,
+            ...(target.alternatives
+              ? {
+                  alternatives: {
+                    before: target.alternatives.before.map((v) => ({
+                      ...v,
+                      intent: undefined,
+                      intentSource: undefined,
+                    })),
+                    after: target.alternatives.after.map((v) => ({ ...v, intent: undefined, intentSource: undefined })),
+                  },
+                }
+              : {}),
+          },
         });
       } catch (reassignError) {
         setError(`改归属没有落盘：${errorText(reassignError)}。这条回复与这一轮的后台记录都保持原样。`);
@@ -1322,11 +1365,14 @@ export function useTurnRunner({
        * 不这么做的话，改完归属这一轮的记忆就永久空了（撤销容易、重写没路）。
        */
       if (needsWebBridge(providers.apiKey)) {
-        const turnMessages = [
-          ...messages.filter((message) => message.turnId === target.turnId && message.id !== id),
-          { ...target, speakerInstanceId: speaker.id, speakerName: speaker.displayName },
-        ].sort((left, right) => (left.createdAt < right.createdAt ? -1 : 1));
-        const cast = session.instances.filter((instance) => instance.presence === 'onstage');
+        const turnMessages = messages
+          .filter((message) => message.turnId === target.turnId)
+          .map((message) => (message.id === id ? patched : message));
+        const turnScene = session.scenes.find((s) => s.id === target.sceneId) ?? session.scene;
+        const cast = session.instances.filter(
+          (instance) =>
+            instance.deletedAt === null && (turnScene?.cast.includes(instance.id) ?? instance.presence === 'onstage'),
+        );
         setBridge({
           stage: 'analysis',
           turnId: target.turnId,
@@ -1334,9 +1380,9 @@ export function useTurnRunner({
           speakerName: speaker.displayName,
           prompt: renderPromptForWeb(
             buildTurnAnalysisMessages({
-              scene: session.scene,
+              scene: turnScene,
               cast,
-              playerName: world.playerName,
+              playerName: conversation.playerName ?? world.playerName,
               messages: turnMessages,
             }),
           ),
@@ -1345,7 +1391,7 @@ export function useTurnRunner({
           {
             code: 'bridge.reassign',
             message:
-              '说话的人换了，所以这一轮已经写下的记忆与情绪被清掉了。把下面这段提示词再贴一次网页版，就能按新的归属重写。',
+              '说话的人换了，所以这一轮已经写下的记忆被清掉了。把下面这段提示词再贴一次网页版，就能按新的归属重写。',
           },
         ]);
         return;

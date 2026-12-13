@@ -6,6 +6,8 @@ export interface PageCard {
   site: Site;
   kind: 'characters' | 'lorebooks';
   cover?: string;
+  tags?: string[];
+  adult?: boolean;
 }
 export const sites: Record<Site, string> = {
   'Chub AI': 'https://chub.ai/characters',
@@ -121,6 +123,9 @@ export function readShelf(key: string): PageCard[] {
     if (!Array.isArray(saved)) return [];
     return saved.flatMap((value) => {
       const card = pageCard(value?.url, value?.name, value?.cover);
+      if (card && value?.adult === true) card.adult = true;
+      if (card && Array.isArray(value?.tags))
+        card.tags = value.tags.filter((tag: unknown) => typeof tag === 'string' && tag.length <= 100).slice(0, 50);
       return card ? [card] : [];
     });
   } catch {

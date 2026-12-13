@@ -62,7 +62,7 @@ test('actual App side chat sends a fake reply with a selected main scene target'
   try {
     await configureDummyProvider(page);
     await makeWorldWithCard(page);
-    await page.getByRole('button', { name: '副对话', exact: true }).click();
+    await page.getByRole('button', { name: '世界管理员', exact: true }).click();
     await expect(page.locator('.chat-surface.side')).toBeVisible();
     await expect(page.getByLabel('场景目标')).toHaveValue(/.+/);
     await send(page, '请描述当前场景');
@@ -257,7 +257,7 @@ test.skip('strict Low tool continuation carries reasoning_content in the actual 
   try {
     await configureDummyProvider(page);
     await makeWorldWithCard(page);
-    await page.getByRole('button', { name: '副对话', exact: true }).click();
+    await page.getByRole('button', { name: '世界管理员', exact: true }).click();
     await send(page, '把场景设为旧城北门');
     await expect.poll(() => traffic.requests.length).toBeGreaterThanOrEqual(2);
     expect(traffic.protocolErrors).toEqual([]);

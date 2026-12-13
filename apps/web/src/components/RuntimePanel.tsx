@@ -318,7 +318,7 @@ function RuntimePanelImpl(props: Props) {
           <section className="panel">
             <h2>世界设定</h2>
             {props.attachedWorldBooks.length === 0 ? (
-              <p className="hint">当前世界没有挂载世界书。可以在左侧「世界书」里新建或挂载。</p>
+              <p className="hint">当前对话没有挂载世界书。可在输入框旁的「世界书」里选择。</p>
             ) : (
               <ul className="room-list">
                 {props.attachedWorldBooks.map((book) => (
@@ -329,7 +329,7 @@ function RuntimePanelImpl(props: Props) {
                       type="button"
                       className="ghost danger"
                       disabled={props.disabled}
-                      title="解绑，不会删除世界书本身"
+                      title="从本对话移除，不会删除原书"
                       onClick={() => void serialWrites.run(() => props.onDetachWorldBook(book.id))}
                     >
                       解绑
@@ -338,7 +338,7 @@ function RuntimePanelImpl(props: Props) {
                 ))}
               </ul>
             )}
-            <p className="hint">关键词命中时才会插入 prompt；常驻条目每轮都在。</p>
+            <p className="hint">关键词命中时加入本轮提示。常驻条目每轮参与，预算不足时可能被省略。</p>
           </section>
         </>
       ) : null}

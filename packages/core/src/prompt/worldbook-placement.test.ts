@@ -92,7 +92,7 @@ describe('世界书落点：人设前后（顺序 60）', () => {
     }
   });
 
-  it('after_char 落进人设之后、关系之前', () => {
+  it('after_char 落进人设之后、场景之前', () => {
     const { card, instance, room, scene } = fixtures();
     const prompt = assemblePrompt({
       card,
@@ -107,8 +107,7 @@ describe('世界书落点：人设前后（顺序 60）', () => {
 
     const system = prompt.messages[0]?.content ?? '';
     expect(system.indexOf(PROBE)).toBeGreaterThan(system.indexOf('记账一绝'));
-    // 关系块紧跟在人设后面，所以 after_char 必须排在它前面
-    expect(system.indexOf(PROBE)).toBeLessThan(system.indexOf('信任'));
+    expect(system.indexOf(PROBE)).toBeLessThan(system.indexOf('当前场景'));
   });
 });
 

@@ -169,7 +169,11 @@ export function parseCharacterCard(raw: unknown, source: Partial<CardSource> = {
     }
   }
 
+  const greetings = [
+    ...new Set([str(data.first_mes), ...strArray(data.alternate_greetings)].map((x) => x.trim()).filter(Boolean)),
+  ];
   const card: Card = {
+    ...(greetings.length ? { previewGreetings: greetings } : {}),
     id: cardId(crypto.randomUUID()),
     name: name === '' ? '未命名角色' : name,
     nickname: '',

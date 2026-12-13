@@ -85,6 +85,7 @@ export interface Scene {
  * 场景、消息、对话模式与**当前选中的身份**是对话级的。
  */
 export interface Room {
+  branchParentId?: RoomId;
   id: RoomId;
   title: string;
   /** 新对话的默认玩家身份；每条已有对话可以保有自己的选择。 */

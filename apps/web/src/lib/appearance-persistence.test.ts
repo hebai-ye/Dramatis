@@ -196,3 +196,20 @@ describe('background selection persistence', () => {
     expect(storage.get('fixture-key')).toBe('unrelated');
   });
 });
+
+it('keeps novel layout local, respects cleared backgrounds and switches back to bubbles', () => {
+  let raw: string | null = null;
+  vi.stubGlobal('localStorage', {
+    getItem: () => raw,
+    setItem: (_key: string, value: string) => {
+      raw = value;
+    },
+  });
+  expect(render().value.background).toBe('/backgrounds/v1/xianxia-lotus.webp');
+  render().patch({ novel: true, background: '' });
+  hooks.reset();
+  expect(render().value).toMatchObject({ novel: true, background: '' });
+  render().patch({ novel: false });
+  hooks.reset();
+  expect(render().value.novel).toBeFalsy();
+});

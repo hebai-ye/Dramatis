@@ -31,7 +31,7 @@ param(
   [ValidateSet('Desktop', 'StartMenu', 'Both')]
   [string]$Destination = 'Desktop',
 
-  [string]$Name = 'Dramatis · 登场',
+  [string]$Name = '梦演 · Dramatis',
 
   # 图标写在这里（不是仓库里）：它是本机生成的派生文件，不进版本库
   [string]$IconDirectory = (Join-Path $env:LOCALAPPDATA 'Dramatis'),

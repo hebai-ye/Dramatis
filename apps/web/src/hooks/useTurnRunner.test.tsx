@@ -634,3 +634,30 @@ describe('发送接受与生成完成分离', () => {
     f.api.stop();
   });
 });
+
+describe('回复版本', () => {
+  it('定向重抽保留旧版，写作要求不作为角色意图保存', async () => {
+    const { api, updates } = harness(false, twoSpeakerTurn);
+    await api.handleRegenerate(CHEN_LINE_ID, '推进剧情');
+    expect(updates[0]?.patch.alternatives).toMatchObject({ before: [{ content: '「我也说一句。」' }], after: [] });
+    expect(updates[0]?.patch.intent).not.toBe('推进剧情');
+  });
+  it('切回已有版本不请求生成，撤回旧分析后只重排一次', async () => {
+    const { api, updates, reverted, analyses } = harness(false, (actors) => {
+      const lines = twoSpeakerTurn(actors);
+      const last = lines.at(-1);
+      if (last)
+        last.alternatives = { before: [{ content: '另一句', intent: '试探', intentSource: 'declared' }], after: [] };
+      return lines;
+    });
+    await api.handleRegenerate(CHEN_LINE_ID, 0);
+    expect(runtime.generationSpeakers).toEqual([]);
+    expect(updates[0]?.patch).toMatchObject({
+      content: '另一句',
+      intent: '试探',
+      alternatives: { before: [], after: [{ content: '「我也说一句。」' }] },
+    });
+    expect(reverted).toEqual(['T1']);
+    expect(analyses).toEqual(['T1']);
+  });
+});

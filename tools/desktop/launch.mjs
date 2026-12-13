@@ -142,7 +142,7 @@ function openWindow(url) {
 }
 
 async function main() {
-  console.log('Dramatis · 登场');
+  console.log('梦演 · Dramatis');
   console.log(`地址：${ORIGIN}`);
   console.log(`数据保存在这个地址下（换端口等于换一个空数据库，所以端口是固定的）\n`);
 

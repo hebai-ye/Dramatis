@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>梦演 · 本页素材</title>
+<style>
+*{box-sizing:border-box}
+body{color:#f0f4fb;background:#111d2c;margin:0;width:590px;font:14px/1.5 system-ui,sans-serif}
+header,footer{position:sticky;top:0;background:#111d2c;display:flex;gap:10px;align-items:center;padding:14px 18px;z-index:1}
+footer{top:auto;bottom:0;border-top:1px solid #ffffff16}
+h1{font-size:18px;margin:0;letter-spacing:1px}
+input,button{font:inherit;border:none;border-radius:12px;padding:10px 14px}
+input[type=search]{flex:1;min-width:0;background:#223246;color:white}
+input[type=checkbox]{width:18px;height:18px;accent-color:#f3d39d;margin:0}
+button{background:#27374d;color:white;cursor:pointer}
+button:disabled{opacity:.45}
+button#save{color:#25201a;background:#f3d39d}
+span{flex:1}
+main{padding:0 18px 16px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+label{display:grid;grid-template-columns:auto 1fr;align-content:start;gap:6px 10px;padding:14px;background:#1c2b40;border-radius:16px;cursor:pointer;overflow-wrap:anywhere;border:1px solid #ffffff12}
+label:has(:checked){border-color:#f3d39d}
+small,a{grid-column:2;color:#becbdd}
+a{color:#f3d39d}
+[hidden]{display:none}
+</style>
+<header><h1>梦演 · 本页素材</h1><input type="search" placeholder="筛选角色、作者或世界书" aria-label="筛选本页"><button type="button" disabled id="translate">整页译为中文</button><button type="button" id="all">全选可见</button></header>
+<main></main>
+<footer><span role="status">正在整理当前页面…</span><button type="button" disabled id="copy">复制链接</button><button type="button" disabled id="save">保存网页档案</button></footer>
+<script src="translate.js"></script><script src="popup.js"></script>
+</html>

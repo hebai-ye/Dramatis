@@ -62,6 +62,8 @@ export function Composer({
           ref={inputRef}
           value={value}
           disabled={disabled}
+          aria-label="对话输入"
+          title={coarsePointer ? '回车换行，点右下角发送' : 'Enter 发送，Shift+Enter 换行'}
           placeholder={placeholder}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => {

@@ -1,5 +1,6 @@
 import type { CharacterInstance, Conversation, Room } from '@dramatis/core';
 import { useDraftField } from '../lib/useDraftField';
+import { ChatControls } from './ChatControls';
 
 interface Props {
   world: Room | null;
@@ -83,40 +84,13 @@ export function MainHeader({
       <div className="topbar-spacer" />
 
       {narrow ? null : (
-        <div className="kind-switch">
-          <button
-            type="button"
-            className={isSide ? 'tab' : 'tab active'}
-            disabled={disabled}
-            onClick={() => {
-              if (isSide) onToggleKind();
-            }}
-          >
-            主对话
-          </button>
-          <button
-            type="button"
-            className={isSide ? 'tab active' : 'tab'}
-            disabled={disabled}
-            onClick={() => {
-              if (!isSide) onToggleKind();
-            }}
-          >
-            副对话
-          </button>
-        </div>
-      )}
-
-      {narrow ? null : (
-        <button
-          type="button"
-          className={panelOpen ? 'ghost active' : 'ghost'}
-          disabled={disabled}
-          title="运行时面板：场景、阵容、记忆、Prompt"
-          onClick={onTogglePanel}
-        >
-          面板
-        </button>
+        <ChatControls
+          isSide={isSide}
+          disabled={disabled || !conversation}
+          panelOpen={panelOpen}
+          onToggleKind={onToggleKind}
+          onTogglePanel={onTogglePanel}
+        />
       )}
     </header>
   );

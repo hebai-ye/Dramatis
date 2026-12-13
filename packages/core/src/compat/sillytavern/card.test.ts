@@ -54,7 +54,7 @@ describe('parseCharacterCard', () => {
     expect(card.source.specVersion).toBe('');
   });
 
-  it('顺序 90：开场白、场景设定、示例与高级字段即使卡里有也不落进卡、更不落进 extensions', () => {
+  it('开场白只用于自选试演，场景设定、示例与高级字段不落进卡', () => {
     const { card } = parseCharacterCard({
       spec: 'chara_card_v2',
       spec_version: '2.0',
@@ -71,6 +71,7 @@ describe('parseCharacterCard', () => {
       },
     });
 
+    expect(card.previewGreetings).toEqual(['欢迎光临。', '你来得正好。']);
     // 这七个键必须继续算「已知」，否则会被当成未识别字段扫进 extensions 复活
     expect(card.extensions).toEqual({});
     const record = card as unknown as Record<string, unknown>;

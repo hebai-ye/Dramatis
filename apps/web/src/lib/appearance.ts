@@ -20,6 +20,7 @@ export interface Appearance {
   backgroundOpacity: number;
   /** 角色的心理意图是否默认展开（默认收起，用户要求）。 */
   showIntent: boolean;
+  novel?: boolean;
 }
 
 const STORAGE_KEY = 'dramatis.appearance.v1';
@@ -49,7 +50,7 @@ function normalizeBackground(background: unknown): string {
 function read(): Appearance {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw === null) return DEFAULT_APPEARANCE;
+    if (raw === null) return { ...DEFAULT_APPEARANCE, background: '/backgrounds/v1/xianxia-lotus.webp' };
     const parsed = JSON.parse(raw) as Partial<Appearance>;
     return {
       theme: parsed.theme === 'light' || parsed.theme === 'dark' ? parsed.theme : 'tavern',
@@ -58,6 +59,7 @@ function read(): Appearance {
         typeof parsed.backgroundOpacity === 'number' && parsed.backgroundOpacity >= 0 && parsed.backgroundOpacity <= 1
           ? parsed.backgroundOpacity
           : DEFAULT_APPEARANCE.backgroundOpacity,
+      ...(parsed.novel === true ? { novel: true } : {}),
       showIntent: parsed.showIntent === true,
     };
   } catch {

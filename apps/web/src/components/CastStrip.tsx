@@ -20,8 +20,8 @@ interface Props {
  * 而且**点一下就能对某人说话**——以前要先开面板、再点一次，等于打断对话。
  */
 export function CastStrip({ cast, isSide, onAsk }: Props) {
-  if (isSide) return <span className="strip-note">世界管理员 · 不扮演角色</span>;
-  if (cast.length === 0) return <span className="strip-note">场景里还没有人</span>;
+  if (isSide) return null;
+  if (cast.length === 0) return null;
 
   // 不给容器挂 role/aria-label：每颗按钮自己带「对XX说话」的名字，够了
   return (

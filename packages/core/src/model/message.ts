@@ -54,7 +54,12 @@ export interface AdminArtifact {
   createdAt: string;
 }
 
+export type ReplyVariant = Pick<Message, 'content' | 'intent' | 'intentSource' | 'usage'>;
+
 export interface Message {
+  favoriteReplies?: string[];
+  /** 当前版本始终在消息本身，备选版本不进入历史与记忆。 */
+  alternatives?: { before: ReplyVariant[]; after: ReplyVariant[] };
   id: MessageId;
   roomId: RoomId;
   /**

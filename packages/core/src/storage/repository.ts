@@ -112,6 +112,7 @@ export interface MigrationReport {
 }
 
 export interface RoomSummary {
+  branchParentId?: RoomId;
   id: RoomId;
   title: string;
   updatedAt: string;
@@ -1220,6 +1221,7 @@ export class Repository {
         id: room.id,
         title: room.title,
         updatedAt: room.updatedAt,
+        ...(room.branchParentId ? { branchParentId: room.branchParentId } : {}),
         messageCount: await this.countAlive(COLLECTIONS.messages, { roomId: room.id }),
         instanceCount: await this.countAlive(COLLECTIONS.instances, { roomId: room.id }),
         conversationCount: await this.countAlive(COLLECTIONS.conversations, { roomId: room.id }),
@@ -1571,6 +1573,9 @@ export class Repository {
     if (!existing) return null;
     const updated = {
       ...existing,
+      ...(patch.speakerInstanceId !== undefined && patch.speakerInstanceId !== existing.speakerInstanceId
+        ? { alternatives: undefined }
+        : {}),
       ...patch,
       id: existing.id,
       roomId: existing.roomId,

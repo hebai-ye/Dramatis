@@ -234,13 +234,7 @@ function SideChatImpl({
       }
       onSend={submit}
       onStop={onStop}
-      placeholder={
-        archived
-          ? '已归档的对话不能再说话'
-          : coarsePointer
-            ? '告诉管理员你想搭什么……（回车换行，点右下角发送）'
-            : '告诉管理员你想搭什么……（Enter 发送）'
-      }
+      placeholder={archived ? '已归档的对话不能再说话' : coarsePointer ? '想创作什么？' : '想创作什么？（Enter 发送）'}
       tools={<span className="composer-location">{conversation.title}</span>}
     />
   );

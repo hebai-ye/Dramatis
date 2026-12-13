@@ -16,6 +16,7 @@ interface Props {
    * （他们的原话：面板放右上角，切换主副放在面板左边，开左栏的按钮放 DeepSeek 那个位置）。
    */
   narrow: boolean;
+  hasConversation: boolean;
   /** 窄屏时插在顶栏中间的角色条（与顶栏齐平、半高）。 */
   castStrip?: ReactNode;
   /** 窄屏时右上角的那两颗（主/副切换、面板）。 */
@@ -39,6 +40,7 @@ export function TopBar({
   degraded,
   backgroundPending,
   narrow,
+  hasConversation,
   castStrip,
   chatControls,
 }: Props) {
@@ -64,17 +66,19 @@ export function TopBar({
       </button>
 
       {/* 手机上不放品牌文字：顶栏的每一像素都留给导航与在场角色 */}
-      {narrow ? null : (
+      {narrow && hasConversation ? null : (
         <span className="brand-inline">
-          <strong>Dramatis</strong>
+          <img src="/icon-192.png" width="30" height="30" alt="" />
+          <strong>梦演</strong>
+          <small>Dramatis</small>
         </span>
       )}
 
-      {narrow && activeView === null ? castStrip : null}
+      {narrow && hasConversation && activeView === null ? castStrip : null}
 
       <div className="topbar-spacer" />
 
-      {narrow && activeView === null ? chatControls : null}
+      {narrow && hasConversation && activeView === null ? chatControls : null}
 
       {backgroundPending > 0 ? <span className="tag">后台任务 {backgroundPending}</span> : null}
 

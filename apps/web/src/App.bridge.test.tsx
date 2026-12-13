@@ -353,6 +353,7 @@ async function fixture() {
     enqueueSceneSummary: vi.fn(async () => {}),
     handleSend: vi.fn(async () => ({ status: 'accepted' as const })),
     prepareBridgeReply: vi.fn(async () => '下一位提示词'),
+    suggestReplies: vi.fn(async () => []),
     handleRegenerate: vi.fn(async () => {}),
     handleReassignMessage: vi.fn(async () => {}),
     stop: vi.fn(),

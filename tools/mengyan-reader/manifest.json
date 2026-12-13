@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "梦演 · 酒馆阅读视图",
+  "description": "点击后整理当前酒馆页面上已显示的链接，勾选后导出本地网页档案。",
+  "version": "1.1.0",
+  "permissions": ["activeTab", "scripting"],
+  "action": { "default_title": "梦演 · 整理本页", "default_popup": "index.html" }
+}

@@ -28,17 +28,20 @@ import { CastStrip } from './components/CastStrip';
 import { ChatControls } from './components/ChatControls';
 import { DeepSeekKeyDialog } from './components/DeepSeekKeyDialog';
 import { DialogShell } from './components/DialogShell';
+import type { Selection } from './components/Discovery';
 import { ImportRecoveryNotice } from './components/ImportRecoveryNotice';
 import { LazyPanel } from './components/LazyPanel';
 import { LeftRail } from './components/LeftRail';
 import { LibraryWorkspace, LibraryWorkspaceProvider } from './components/LibraryWorkspace';
 import { type FocusRequest, MainChat } from './components/MainChat';
 import { MainHeader } from './components/MainHeader';
+import { Modal } from './components/Modal';
 import { NewConversationDialog } from './components/NewConversationDialog';
 import runtimeAddress from './components/RuntimePanel?lazy-module-url';
 import { SceneDialog, type SceneSwitchResult } from './components/SceneDialog';
 import type { SettingsCategory } from './components/SettingsDialog';
 import sideAddress from './components/SideChat?lazy-module-url';
+import { StoryTools } from './components/StoryTools';
 import { TopBar } from './components/TopBar';
 import { WorldTree } from './components/WorldTree';
 import { createBudgetDraftStore } from './hooks/useBudgetDraftMemory';
@@ -80,6 +83,7 @@ const loadRuntimePanel = createLazyModule(
 );
 const loadSideChat = createLazyModule(sideAddress, (module: typeof import('./components/SideChat')) => module.SideChat);
 
+const loadDiscovery = () => import('./components/Discovery');
 const loadSettingsDialog = () =>
   import('./components/SettingsDialog').then((module) => ({ default: module.SettingsDialog }));
 const loadAccountDialog = () =>
@@ -236,8 +240,9 @@ export function App() {
     closeRailOnNarrow();
   }, [closeRailOnNarrow]);
   const [newConversationMode, setNewConversationMode] = useState<
-    { kind: 'new-world' } | { kind: 'in-world'; worldId: RoomId } | null
+    { kind: 'new-world'; selection?: Selection } | { kind: 'in-world'; worldId: RoomId } | null
   >(null);
+  const [discovering, setDiscovering] = useState(false);
   const [sceneOpen, setSceneOpen] = useState(false);
   const [detailId, setDetailId] = useState<InstanceId | null>(null);
 
@@ -540,6 +545,7 @@ export function App() {
     handleSend,
     prepareBridgeReply,
     handleRegenerate,
+    suggestReplies,
     handleReassignMessage,
     stop: handleStop,
   } = useTurnRunner({
@@ -723,10 +729,11 @@ export function App() {
     if (conversation?.kind === 'side') {
       const main = session.conversations.find((item) => item.kind === 'main');
       if (main) await session.openConversation(main.id);
+      else if (world) setNewConversationMode({ kind: 'in-world', worldId: world.id });
       return;
     }
     await session.openSideConversation();
-  }, [conversation, session, beforeNavigate, cancelPendingFocus]);
+  }, [conversation, session, beforeNavigate, cancelPendingFocus, world]);
 
   /**
    * 手机上左右两张卡片互斥（用户 2026-09-24 要求的「推开」效果里，同时推开两侧没有意义，
@@ -1155,7 +1162,10 @@ export function App() {
       }),
     [handleSend],
   );
-  const handleRegenerateId = useCallback((id: MessageId) => void regenerateRef.current(id), []);
+  const handleRegenerateId = useCallback(
+    (id: MessageId, option?: string | number) => void regenerateRef.current(id, option),
+    [],
+  );
   const handleEditMessage = useCallback(async (id: MessageId, content: string) => {
     await sessionRef.current.updateMessage(id, { content });
   }, []);
@@ -1292,6 +1302,19 @@ export function App() {
     [session.library.cards, session.library.worldBooks, session.personas],
   );
 
+  const openDiscovery = useCallback(() => {
+    void libraryNavigation.current?.requestAction(() => {
+      closeRailOnNarrow();
+      setDiscovering(true);
+    });
+  }, [libraryNavigation, closeRailOnNarrow]);
+  const startNewWorld = useCallback(() => {
+    void libraryNavigation.current?.requestAction(() => {
+      setNewConversationMode({ kind: 'new-world' });
+      closeRailOnNarrow();
+    });
+  }, [closeRailOnNarrow, libraryNavigation]);
+
   const disabled = busy || admin.busy || !session.ready;
   const keySetup = useDeepSeekSetup({
     accountKey,
@@ -1302,6 +1325,7 @@ export function App() {
       admin.bridge != null ||
       accountOpen ||
       settingsCategory !== null ||
+      discovering ||
       newConversationMode !== null ||
       sceneOpen ||
       detailId !== null ||
@@ -1334,6 +1358,7 @@ export function App() {
         <div
           className={[
             'app',
+            appearance.value.novel ? 'novel' : '',
             appearance.value.background === '' ? '' : 'has-bg',
             /*
              * 手机上左右两侧都是「把主对话推开」的卡片（用户 2026-09-24 要求，
@@ -1353,6 +1378,7 @@ export function App() {
           }
         >
           <TopBar
+            hasConversation={conversation !== null}
             collapsed={collapsed}
             onToggleCollapsed={handleToggleRail}
             degraded={boot?.degraded ?? false}
@@ -1362,7 +1388,7 @@ export function App() {
             chatControls={
               <ChatControls
                 isSide={isSide}
-                disabled={disabled}
+                disabled={disabled || !conversation}
                 panelOpen={panelOpen}
                 onToggleKind={() => void handleToggleKind()}
                 onTogglePanel={handleTogglePanel}
@@ -1383,12 +1409,8 @@ export function App() {
             {collapsed && !narrow ? null : (
               <LeftRail
                 counts={libraryCounts}
-                onNewConversation={() => {
-                  void libraryNavigation.current?.requestAction(() => {
-                    setNewConversationMode({ kind: 'new-world' });
-                    closeRailOnNarrow();
-                  });
-                }}
+                onDiscover={openDiscovery}
+                onNewConversation={startNewWorld}
                 onCreateWithAi={() => void navigateSide(handleCreateWithAi)}
                 onImportFile={(file) => void navigateImported(() => handleImport(file))}
                 onOpenSettings={() => openSettings('model')}
@@ -1459,7 +1481,7 @@ export function App() {
             在场角色与两颗按钮已经搬到顶栏，剩下的标题在对话区上面白占一行。
             改名入口搬到左栏的对话列表里（WorldTree 的「改名」）。
           */}
-              {narrow ? null : (
+              {narrow || !conversation ? null : (
                 <MainHeader
                   world={world}
                   conversation={conversation}
@@ -1475,18 +1497,30 @@ export function App() {
 
               {world === null || conversation === null ? (
                 <section className="chat-surface empty">
-                  <p className="hint">还没有打开的对话。</p>
-                  <p className="hint">
-                    导入一张角色卡，或者用左栏的「新对话」开一条线；也可以点「创建」让世界管理员陪你起草。
-                  </p>
-                  {needsWebBridge(providers.apiKey) ? (
-                    <p className="hint">
-                      尚未配置 Key ·{' '}
+                  <div className="welcome">
+                    <img src="/icon-192.png" alt="" height="58" width="58" />
+                    <h1>梦演</h1>
+                    <p>从一段对话开始，或请管理员创作角色。</p>
+                    <button type="button" disabled={disabled} onClick={startNewWorld}>
+                      开启新故事
+                    </button>
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      className="ghost"
+                      onClick={() => void navigateSide(handleCreateWithAi)}
+                    >
+                      与管理员创作
+                    </button>
+                    <button type="button" className="ghost" disabled={disabled} onClick={openDiscovery}>
+                      发现角色卡与世界书
+                    </button>
+                    {needsWebBridge(providers.apiKey) ? (
                       <button type="button" className="ghost" onClick={configureDeepSeek}>
                         配置 DeepSeek Key
                       </button>
-                    </p>
-                  ) : null}
+                    ) : null}
+                  </div>
                 </section>
               ) : (
                 <div className="workspace-body">
@@ -1548,6 +1582,25 @@ export function App() {
                       onBridgeSkip={handleBridgeSkip}
                       onSend={handleSendText}
                       onStop={handleStop}
+                      onActor={handleOpenDetail}
+                      storyTools={
+                        db &&
+                        !archived && (
+                          <StoryTools
+                            navigate={navigateCreated}
+                            openWorld={handleOpenWorld}
+                            locate={handleLocateMemory}
+                            key={conversation.id + scene?.id}
+                            session={session}
+                            db={db}
+                            disabled={disabled || bridge !== null}
+                            manual={needsWebBridge(providers.apiKey) || burned}
+                            observe={(text) => handleSend(text, undefined, true)}
+                            stop={handleStop}
+                          />
+                        )
+                      }
+                      onSuggest={suggestReplies}
                       onRegenerate={handleRegenerateId}
                       onEdit={handleEditMessage}
                       onDelete={handleDeleteId}
@@ -1650,11 +1703,7 @@ export function App() {
 
           {narrow && installHint ? (
             <div className="notice warn install-hint">
-              <strong>手机上想要全屏，把它装成应用</strong>
-              <p>
-                地址栏与底部工具栏会一直占着地方。用浏览器菜单里的「安装应用」／「添加到主屏幕」 （iPhone 上是分享 →
-                添加到主屏幕）装一次，打开就是全屏，也更容易拿到持久化存储。
-              </p>
+              <span>可从浏览器菜单添加到主屏幕。iPhone 请点「分享」。</span>
               <button
                 type="button"
                 className="ghost"
@@ -1696,6 +1745,25 @@ export function App() {
             />
           ) : null}
 
+          {discovering ? (
+            <Modal label="发现素材" head={<h2>发现素材</h2>} onClose={() => setDiscovering(false)}>
+              <LazyPanel
+                load={loadDiscovery}
+                label="素材目录"
+                panelProps={{
+                  db,
+                  providers,
+                  session,
+                  account: accountKey,
+                  disabled,
+                  finish: (selection: Selection | null) => {
+                    setDiscovering(false);
+                    if (selection) setNewConversationMode({ kind: 'new-world', selection });
+                  },
+                }}
+              />
+            </Modal>
+          ) : null}
           {newConversationMode !== null &&
           (newConversationMode.kind === 'new-world' || world?.id === newConversationMode.worldId) ? (
             <NewConversationDialog
@@ -1704,9 +1772,15 @@ export function App() {
               cards={session.library.cards}
               worldBooks={session.library.worldBooks}
               defaultCardIds={
-                newConversationMode.kind === 'new-world' ? [] : instances.map((instance) => instance.cardId)
+                newConversationMode.kind === 'new-world'
+                  ? (newConversationMode.selection?.cardIds ?? [])
+                  : instances.map((instance) => instance.cardId)
               }
-              attachedBookIds={newConversationMode.kind === 'new-world' ? [] : (world?.worldBookIds ?? [])}
+              attachedBookIds={
+                newConversationMode.kind === 'new-world'
+                  ? (newConversationMode.selection?.bookIds ?? [])
+                  : (world?.worldBookIds ?? [])
+              }
               disabled={disabled}
               onClose={() => setNewConversationMode(null)}
               onSubmit={async (input) => {

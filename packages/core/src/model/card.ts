@@ -84,6 +84,8 @@ export const DEFAULT_CARD_SYSTEM_PROMPT = [
  * 不再由每张卡各带一份——用户要的是「所有对话都强制用同一套预设」。
  */
 export interface Card {
+  /** 仅读取用于自选试演，不自动写入正式对话。 */
+  previewGreetings?: string[];
   id: CardId;
   name: string;
   /** 角色对玩家的自称或昵称，留空则用 name。 */

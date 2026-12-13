@@ -192,7 +192,7 @@ function WorldTreeImpl({
                             {conversation.kind === 'side' ? <IconSettings /> : null}
                             <span>{conversation.title}</span>
                           </span>
-                          <span className="tag">{conversation.kind === 'side' ? '副对话' : '主对话'}</span>
+                          <span className="tag">{conversation.kind === 'side' ? '管理员' : '剧情'}</span>
                         </button>
                       )}
                       <button

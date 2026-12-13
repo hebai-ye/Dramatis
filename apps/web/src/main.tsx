@@ -5,6 +5,7 @@ import { LazyPanel } from './components/LazyPanel';
 import { createLazyModule } from './lib/lazy-module';
 import planAddress from './plan/PlanPage.tsx?lazy-module-url';
 import './styles.css';
+import './mengyan.css';
 
 const container = document.getElementById('root');
 

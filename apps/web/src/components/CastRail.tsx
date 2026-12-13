@@ -28,6 +28,7 @@ interface Props {
  */
 function CastRailImpl({ instances, scene, cards, disabled, onOpenDetail, availableCards, onAddInstance }: Props) {
   countRender('CastRail');
+  if (instances.length === 0 && availableCards.length === 0) return null;
   const cardName = (instance: CharacterInstance): string =>
     cards.find((card) => card.id === instance.cardId)?.name ?? instance.displayName;
 

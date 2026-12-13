@@ -37,6 +37,7 @@ import { useCoarsePointer } from '../lib/viewport';
 import { Composer } from './Composer';
 import { IconPlus, IconScene } from './Icons';
 import { type MessageHandlers, MessageList } from './MessageItem';
+import { Inspiration } from './ReplyTools';
 import { StreamingBubble } from './StreamingBubble';
 import { WebBridgePanel, type WebBridgeState } from './WebBridgePanel';
 
@@ -87,7 +88,10 @@ interface Props {
   onSend: ChatSend;
   draftScope?: string;
   onStop: () => void;
-  onRegenerate: (id: MessageId) => void;
+  onActor?: (id: InstanceId) => void;
+  storyTools?: React.ReactNode;
+  onSuggest?: (signal: AbortSignal) => Promise<string[]>;
+  onRegenerate: (id: MessageId, option?: string | number) => void;
   onEdit: (id: MessageId, content: string) => void | Promise<void>;
   onDelete: (id: MessageId) => void;
   /** 改对话模式：传要改的那几个字段（对话级，落 `ConversationModes`）。 */
@@ -273,6 +277,9 @@ function MainChatImpl({
   onSend,
   draftScope,
   onStop,
+  onActor,
+  storyTools,
+  onSuggest,
   onRegenerate,
   onEdit,
   onDelete,
@@ -602,13 +609,8 @@ function MainChatImpl({
    * 整条线就自相矛盾了。顺序 97 只保证同一轮里其他人的回复**不再被连带删掉**，
    * 不改变这条入口限制。
    */
-  const lastCharacterId = useMemo(() => {
-    for (let index = messages.length - 1; index >= 0; index -= 1) {
-      const message = messages[index];
-      if (message !== undefined && message.role === 'character') return message.id;
-    }
-    return null;
-  }, [messages]);
+  const latest = messages.at(-1);
+  const lastCharacterId = latest?.role === 'character' ? latest.id : null;
 
   const submit = (): void => {
     if (!ready || busy || archived || bridge !== null) return;
@@ -718,6 +720,7 @@ function MainChatImpl({
       onStartEdit: startEdit,
       onCancelEdit: cancelEdit,
       onEdit: saveEdit,
+      onActor,
       onRegenerate,
       onDelete,
       onReassign,
@@ -730,6 +733,7 @@ function MainChatImpl({
       startEdit,
       cancelEdit,
       saveEdit,
+      onActor,
       onRegenerate,
       onDelete,
       onReassign,
@@ -952,12 +956,21 @@ function MainChatImpl({
             ? '已归档的对话不能再说话'
             : ready
               ? coarsePointer
-                ? '说点什么……（回车换行，点右下角发送）'
-                : '说点什么……（Enter 发送，Shift+Enter 换行）'
+                ? '说点什么……'
+                : '说点什么……（Enter 发送）'
               : '先导入角色卡'
         }
         tools={
           <>
+            {storyTools}
+            {onSuggest && !manualMode && !archived && (
+              <Inspiration
+                key={conversation.id + latest?.id}
+                request={onSuggest}
+                insert={(text) => insertAtCursor(text, text.length)}
+                disabled={busy || !ready || bridge !== null}
+              />
+            )}
             <div className="mode-anchor">
               <button
                 ref={modeTriggerRef}

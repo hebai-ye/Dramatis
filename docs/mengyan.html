@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>梦演 · 界面原型</title>
+<base href="../apps/web/public/">
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--gold:#f4d5a2;--mist:#c1cbd8;--edge:#ffffff21;--veil:.46;--scene:url(backgrounds/v1/xianxia-lotus.webp)}
+body{margin:0;height:100dvh;background:#142035;color:#f9f8f4;font:15px/1.6 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;display:flex;overflow:hidden}
+body:before{content:"";position:fixed;inset:0;background:linear-gradient(#08121f52,rgba(7,16,30,var(--veil)) 39%,#07121fdd),var(--scene) center/cover;z-index:-1}
+button,input,textarea,select{font:inherit;color:inherit;background:none;border:0}
+button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:42px;min-width:42px;border-radius:14px;padding:0 12px;transition:background .18s}
+button:hover,button[aria-pressed=true]{background:#ffffff1c}
+:focus-visible{outline:2px solid var(--gold)}
+svg{width:20px;height:20px;flex:none}
+small,.sub{color:var(--mist);font-size:13px}
+.glass,dialog{border:1px solid var(--edge);background:#101b2aca;backdrop-filter:blur(28px) saturate(130%);box-shadow:0 10px 40px #0002}
+aside{width:258px;flex:none;margin:16px 0 16px 16px;padding:18px 14px 12px;display:flex;flex-direction:column;border-radius:26px;overflow:auto}
+aside button{justify-content:flex-start;width:100%;flex:none}
+.brand{display:flex;align-items:center;gap:11px;padding:4px 10px 22px;font-size:21px;letter-spacing:3px;font-weight:600}
+.brand img{width:36px;border-radius:11px}
+.brand small{font:12px Georgia,serif;letter-spacing:1px}
+.brand button{width:auto;margin-left:auto}
+.label{font-size:12px;color:var(--mist);padding:24px 12px 8px;letter-spacing:1px}
+.search{display:flex;align-items:center;gap:8px;background:#ffffff10;border-radius:12px;padding:8px 12px;margin-bottom:10px;color:var(--mist)}
+.search input{width:100%;font-size:14px;outline:none}
+.search:focus-within{outline:2px solid var(--gold)}
+::placeholder{color:#b5c0ce}
+.world{padding:6px 12px;display:flex;align-items:center;gap:10px}
+.world img{width:30px;height:30px;object-fit:cover;border-radius:9px}
+#stories button{padding-left:51px;font-size:14px}
+#stories button[aria-pressed=true]{color:var(--gold);background:#ebc99022}
+.foot{margin-top:auto;padding-top:24px}
+main{flex:1;min-width:0;display:flex;flex-direction:column}
+header{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:22px 28px 0}
+.pill{display:flex;align-items:center;border-radius:30px;padding:4px;background-color:#10203392}
+.pill button{border-radius:24px;font-size:14px;min-height:38px}
+.pill button[aria-pressed=true]{background:#ffffff30}
+.stack img{border-radius:50%;width:29px;border:2px solid #283445}
+.stack img+img{margin-left:-18px}
+.icon{padding:0}
+#feed{flex:1;overflow:auto;scrollbar-width:thin;scrollbar-color:#ffffff36 transparent;mask-image:linear-gradient(transparent,#000 14px,#000 calc(100% - 14px),transparent)}
+article,footer{width:min(750px,90%);margin:auto}
+article{padding:38px 0 32px}
+.heading{text-align:center;text-shadow:0 2px 14px #06101e}
+.heading small{color:#fff0d9;letter-spacing:3px}
+h1{font:500 32px/1.4 "Songti SC",SimSun,serif;letter-spacing:5px;margin:8px 0 12px}
+.ornament{color:var(--gold);display:flex;justify-content:center;align-items:center;gap:10px}
+.ornament:before,.ornament:after{content:"";width:56px;height:1px;background:linear-gradient(90deg,transparent,var(--gold))}
+.ornament:after{transform:rotate(180deg)}
+.note{text-align:center;font:16px/2 "Songti SC",SimSun,serif;letter-spacing:1px;text-shadow:0 1px 5px #000;margin:24px 0;color:#f1ebdf}
+.msg{display:flex;gap:13px;margin:22px 0;align-items:flex-start}
+.avatar{width:44px;height:44px;border-radius:50%;object-fit:cover;border:1px solid #ffffff61}
+.name{font-size:14px;color:var(--gold);text-shadow:0 1px 4px #000;margin-bottom:5px}
+.bubble{background:#101e31cf;padding:13px 19px;border-radius:5px 21px 21px 21px;font-size:16px;line-height:1.85;white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%}
+.msg>div{max-width:82%}
+.mine{justify-content:flex-end}
+.mine .bubble{background:#f3dab4;color:#302617;border-radius:21px 5px 21px 21px;max-width:84%}
+.book .bubble{background:transparent;color:white;padding:0;text-shadow:0 1px 5px #000;font:18px/2 "Songti SC",SimSun,serif}
+footer{padding:8px 0 max(28px,env(safe-area-inset-bottom))}
+form{display:flex;align-items:flex-end;gap:6px;padding:10px;border-radius:32px}
+textarea{resize:none;flex:1;min-width:0;padding:9px 4px;height:44px;max-height:132px;font-size:16px;outline:none}
+form:focus-within{border-color:#f4d5a277}
+.primary{background:var(--gold);color:#302718;border-radius:24px}
+.primary:hover{background:#ffe7c4}
+dialog{width:min(430px,95%);color:inherit;border-radius:28px;padding:22px;max-height:88dvh}
+dialog::backdrop{background:#02081366}
+dialog h2{font-size:20px;margin:0}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.item{display:flex;justify-content:flex-start;gap:12px;align-items:center;width:100%;text-align:left;padding:12px;border-radius:16px;background:#ffffff0d;margin:7px 0}
+.item img:not(.avatar){width:82px;height:52px;border-radius:10px;object-fit:cover}
+.item span{flex:1}
+select{padding:8px;background:#263347;border-radius:10px}
+input[type=range]{accent-color:var(--gold);width:100%}
+details{background:#ffffff0e;border-radius:16px;padding:14px;margin:16px 0}
+summary{cursor:pointer}
+.mobile,[hidden]{display:none!important}
+#shade{position:fixed;inset:0;background:#030d1a88;z-index:1}
+@media(max-width:850px){
+aside{position:fixed;inset:0 auto 0 0;z-index:2;margin:8px;width:min(310px,90vw)}
+.mobile{display:flex!important}
+header{padding:max(12px,env(safe-area-inset-top)) 12px 0}
+.pill button{font-size:13px;padding:0 10px;min-height:44px}
+.pill{padding:2px}
+.stack img+img,.wide{display:none}
+article,footer{width:calc(100% - 28px)}
+article{padding:26px 0}
+h1{font-size:26px}
+.msg{gap:9px;margin:18px 0}
+.avatar{width:36px;height:36px}
+.note{font-size:14px;margin:18px 12px}
+.bubble{padding:10px 14px;font-size:15px}
+footer{padding-bottom:max(14px,env(safe-area-inset-bottom))}
+form{padding:7px}
+dialog{margin:auto auto 0;width:100%;max-width:none;border-radius:26px 26px 0 0;padding-bottom:max(22px,env(safe-area-inset-bottom))}
+}
+@media(prefers-reduced-motion:reduce){button{transition:none}}
+@media(prefers-reduced-transparency:reduce){.glass,dialog,.bubble{background:#142236}}
+</style>
+<div id="shade" hidden></div>
+<aside class="glass" hidden>
+<div class="brand"><img src="icon-192.png" alt="">梦演 <small>Dramatis</small><button type="button" class="mobile icon" data-i="close" aria-label="关闭导航" onclick="rail(false)"></button></div>
+<label class="search"><i data-i="search"></i><input type="search" placeholder="搜索对话" aria-label="搜索对话" oninput="list()"></label>
+<button type="button" data-i="plus" onclick="createStory()">新对话</button>
+<div class="label">世界与对话</div>
+<div class="world"><img src="backgrounds/v1/thumbs/xianxia-lotus.webp" alt="">浮生录</div>
+<div id="stories"></div>
+<div class="label">素材库</div>
+<button type="button" data-i="people" onclick="cast(false)">角色库</button>
+<button type="button" data-i="book" onclick="library()">世界书</button>
+<button type="button" data-i="person" onclick="identity()">我的身份</button>
+<div class="foot"><button type="button" data-i="settings" onclick="settings()">外观与显示</button></div>
+</aside>
+<main>
+<header>
+<div class="glass pill"><button type="button" class="icon" data-i="rail" aria-label="世界与对话" onclick="rail(side.hidden)"></button></div>
+<div class="glass pill"><button type="button" id="play" onclick="switchTab(false)">剧情</button><button type="button" id="admin" onclick="switchTab(true)">世界管理员</button></div>
+<div class="glass pill"><button type="button" class="stack" aria-label="场景与角色" onclick="cast(true)"><img src="portraits/avatars/04.webp" alt=""><img src="portraits/avatars/11.webp" alt=""><span class="wide">阵容</span></button><button type="button" class="icon" data-i="more" aria-label="更多" onclick="menu()"></button></div>
+</header>
+<div id="feed"><article></article></div>
+<footer><form class="glass"><button type="button" class="icon" data-i="plus" aria-label="指定角色" onclick="targets()"></button><textarea rows="1" aria-label="消息" placeholder="说点什么……"></textarea><button type="submit" class="icon primary" data-i="up" aria-label="发送"></button></form></footer>
+</main>
+<dialog aria-labelledby="title"></dialog>
+<script>
+const $=s=>document.querySelector(s), side=$('aside'), modal=$('dialog'), input=$('textarea'), feed=$('#feed')
+const paths={
+rail:'M3 5Q3 3 5 3H19Q21 3 21 5V19Q21 21 19 21H5Q3 21 3 19ZM9 3V21',
+plus:'M12 4V20M4 12H20',up:'M12 20V4M5 11L12 4L19 11',close:'M5 5L19 19M5 19L19 5',
+search:'M16 16L21 21M18 10.5A7.5 7.5 0 1 1 3 10.5A7.5 7.5 0 1 1 18 10.5',
+person:'M16 7A4 4 0 1 1 8 7A4 4 0 1 1 16 7M4 21C4 11 20 11 20 21',
+people:'M13 8A4 4 0 1 1 5 8A4 4 0 1 1 13 8M2 21C2 11 16 11 16 21M16 4Q22 8 16 12M18 15Q22 16 22 21',
+book:'M12 6Q7 3 2 5V20Q7 18 12 21Q17 18 22 20V5Q17 3 12 6V21',
+settings:'M3 7H7M11 7H21M3 17H13M17 17H21M11 7A2 2 0 1 1 7 7A2 2 0 1 1 11 7M17 17A2 2 0 1 1 13 17A2 2 0 1 1 17 17',
+more:'M5 12h.2M12 12h.2M19 12h.2'}
+const svg=k=>'<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="'+(k==='more'?3.5:1.7)+'" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[k]+'"/></svg>'
+document.querySelectorAll('[data-i]').forEach(el=>{el.insertAdjacentHTML('afterbegin',svg(el.dataset.i))})
+const compact=matchMedia('(max-width:850px)')
+function rail(open){side.hidden=!open;$('#shade').hidden=!(open&&compact.matches);$('[data-i=rail]').setAttribute('aria-expanded',open)}
+compact.onchange=()=>rail(!compact.matches)
+$('#shade').onclick=()=>rail(false)
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!modal.open&&compact.matches)rail(false)})
+const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+const people=['沈海棠','林若水'], portrait=i=>'<img class="avatar" alt="" src="portraits/avatars/'+['04','11'][i]+'.webp">'
+const stories=['月下重逢','雨夜来信','初入山门']
+const scenes=[
+[['n','风掠过莲池，远处传来一声迟了十年的晚钟。'],[0,'你听见了吗？这口钟，自你走后就再也没响过。'],['m','我以为，你早就不在这里了。'],['n','她垂下眼，把一封泛黄的信放在石桌上。'],[1,'先别拆。你看落款，那是明天的日期。']],
+[['n','雨水洇开信纸上的墨迹。'],[1,'这封信，是从十年前寄来的。']],
+[['n','山门半掩，石阶上落满了松针。'],[0,'你是来拜师的，还是来找人的？']]]
+let current=0,admin=false,book=false,bg=0,veil=46
+const chats={},drafts={},positions={},states={},accepted=new Set()
+const key=()=>current+'-'+admin
+function list(){
+ const q=$('.search input').value
+ $('#stories').innerHTML=stories.map((s,i)=>s.includes(q)?'<button type="button" aria-pressed="'+(current===i)+'" onclick="choose('+i+')">'+esc(s)+'</button>':'').join('')||'<small>没有匹配的对话</small>'
+}
+function choose(i){save();current=i;admin=false;if(compact.matches)rail(false);list();render()}
+function createStory(){const s=prompt('新对话名称');if(!s?.trim())return;stories.push(s.trim().slice(0,24));scenes.push([['n','故事从这里开始。']]);$('.search input').value='';choose(stories.length-1)}
+function save(){drafts[key()]=input.value;positions[key()]=feed.scrollTop}
+function switchTab(a){save();admin=a;render()}
+function resize(){input.style.height='44px';input.style.height=Math.min(132,input.scrollHeight)+'px'}
+function render(){
+ $('#play').setAttribute('aria-pressed',!admin);$('#admin').setAttribute('aria-pressed',admin)
+ input.placeholder=admin?'描述你想创作的内容……':'说点什么……'
+ input.value=drafts[key()]||'';resize()
+ const a=$('article');a.className=book&&!admin?'book':''
+ a.innerHTML='<div class="heading"><small>浮生录 · '+(admin?'创作空间':'第 '+String(current+1).padStart(2,'0')+' 幕')+'</small><h1>'+esc(stories[current])+'</h1><div class="ornament">✧</div></div>'
+ if(admin)a.innerHTML+='<div class="msg mine"><div class="bubble">帮我设计一个与时间有关的场景。</div></div><details><summary>已完成 · 查阅世界书，起草场景</summary>参考了浮生录中的晚钟与信件设定。</details><div class="bubble">晚钟渡口<br><small>场景草稿 · 每到子时，渡口便会出现一艘来自明日的船。</small><p><button type="button" class="primary" onclick="adopt(this)" '+(accepted.has(current)?'disabled>已加入世界书':'>采纳草稿')+'</button></p></div>'
+ else scenes[current].forEach(([id,t])=>{a.insertAdjacentHTML('beforeend',id==='n'?'<p class="note">'+t+'</p>':id==='m'?mine(t):'<div class="msg"><button type="button" class="icon" aria-label="'+people[id]+'" onclick="detail('+id+')">'+portrait(id)+'</button><div><div class="name">'+people[id]+'</div><div class="bubble">'+t+'</div></div></div>')})
+ for(const t of chats[key()]||[])a.insertAdjacentHTML('beforeend',mine(t))
+ feed.scrollTop=positions[key()]??0
+}
+function mine(t){return '<div class="msg mine"><div class="bubble">'+esc(t)+'</div></div>'}
+function adopt(btn){accepted.add(current);btn.disabled=true;btn.textContent='已加入世界书'}
+input.oninput=resize
+input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('form').requestSubmit()}}
+$('form').onsubmit=e=>{e.preventDefault();const t=input.value.trim();if(!t)return;chats[key()]??=[];chats[key()].push(t);drafts[key()]='';$('article').insertAdjacentHTML('beforeend',mine(t));input.value='';resize();feed.scrollTop=feed.scrollHeight;input.focus()}
+function show(title,html){
+ if(compact.matches)rail(false)
+ modal.innerHTML='<div class="row"><h2 id="title">'+title+'</h2><button type="button" class="icon" aria-label="关闭" onclick="modal.close()">'+svg('close')+'</button></div>'+html
+ if(!modal.open)modal.showModal()
+}
+modal.onclick=e=>{if(e.target===modal){const b=modal.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)modal.close()}}
+function cast(edit){
+ show(edit?'场景与角色':'角色库','<small>浮生录 · '+esc(stories[current])+'</small>'+people.map((n,i)=>'<div class="item"><button type="button" class="icon" onclick="detail('+i+')">'+portrait(i)+n+'</button><span></span>'+(edit?'<select aria-label="'+n+'状态" onchange="states[current+\'-\'+'+i+']=this.value">'+['在场','沉默','在幕后','已离场'].map(s=>'<option '+(states[current+'-'+i]===s?'selected':'')+'>'+s+'</option>').join('')+'</select>':'')+'</div>').join(''))
+}
+function detail(i){show(people[i],'<div class="item">'+portrait(i)+(states[current+'-'+i]||'在场')+'</div><h3>角色记忆</h3><p>'+['十年前，我答应过一个人，会在晚钟响起时回到莲池。','每一封来自未来的信，都会在拆开的瞬间改变。'][i]+'</p><button type="button" class="primary" onclick="mention('+i+')">对她说话</button>')}
+function mention(i){modal.close();if(admin)switchTab(false);input.value+='@'+people[i]+' ';resize();input.focus()}
+function targets(){show('在剧情中指定角色',people.map((n,i)=>'<button type="button" class="item" onclick="mention('+i+')">'+portrait(i)+n+'</button>').join(''))}
+function library(){show('世界书','<details open><summary>浮生录 · 晚钟</summary>莲池的钟只在两个时空相遇时响起。</details>'+(accepted.size?'<details open><summary>晚钟渡口</summary>每到子时，渡口便会出现一艘来自明日的船。</details>':''))}
+function identity(){show('我的身份','<div class="item">归客 · 离开师门十年的旧友</div>')}
+function menu(){show('对话操作','<button type="button" class="item" onclick="cast(true)">场景与角色</button><button type="button" class="item" onclick="settings()">外观与显示</button><button type="button" class="item" onclick="modal.close();rail(true)">世界与对话</button>')}
+const images=['xianxia-lotus','xianxia-bamboo','palace-snow','tavern-hearth']
+function setBg(i){bg=i;document.documentElement.style.setProperty('--scene','url(backgrounds/v1/'+images[i]+'.webp)');settings()}
+function settings(){
+ show('外观与显示','<div class="row">剧情排版<div class="pill"><button type="button" aria-pressed="'+!book+'" onclick="layout(false)">气泡</button><button type="button" aria-pressed="'+book+'" onclick="layout(true)">小说</button></div></div><small>场景背景</small>'+images.map((s,i)=>'<button type="button" class="item" aria-pressed="'+(bg===i)+'" onclick="setBg('+i+')"><img src="backgrounds/v1/thumbs/'+s+'.webp" alt=""><span>'+['月下莲池','竹林清风','宫墙落雪','炉火酒馆'][i]+'</span>'+(bg===i?'✓':'')+'</button>').join('')+'<label>背景压暗<input type="range" min="15" max="90" value="'+veil+'" oninput="dim(this.value)"></label>')
+}
+function dim(v){veil=v;document.documentElement.style.setProperty('--veil',v/100)}
+function layout(v){book=v;$('article').classList.toggle('book',book&&!admin);settings()}
+rail(!compact.matches);list();render()
+</script>
+</html>

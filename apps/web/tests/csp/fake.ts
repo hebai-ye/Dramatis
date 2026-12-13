@@ -119,7 +119,15 @@ export async function isolatedApp(browser: Browser, scenario: Scenario = 'stream
         headers: { ...cors, 'content-type': 'application/json' },
         body: '{"error":{"message":"fake rate limit"}}',
       });
-    const reply = complete('CSP_FAKE_COMPLETE', traffic.scenario);
+    const prompt = JSON.stringify(body.messages);
+    const reply = complete(
+      prompt.includes('为玩家本人写三条')
+        ? '["我知道了","为什么呢","#走上前"]'
+        : prompt.includes('本次写作要求：推进剧情')
+          ? '新的回应'
+          : 'CSP_FAKE_COMPLETE',
+      traffic.scenario,
+    );
     return route.fulfill({ status: 200, headers: { ...cors, 'content-type': reply.contentType }, body: reply.body });
   });
 
@@ -132,6 +140,7 @@ export async function isolatedApp(browser: Browser, scenario: Scenario = 'stream
 }
 
 export async function configureDummyProvider(page: Page, baseUrl = 'https://csp-validation.invalid/v1') {
+  await page.getByRole('button', { name: '稍后配置' }).click();
   await page.locator('.left-rail').getByRole('button', { name: '设置' }).click();
   const dialog = page.getByRole('dialog', { name: '设置' });
   await expect(dialog.getByRole('heading', { name: '模型配置' })).toBeVisible();
@@ -151,17 +160,19 @@ export async function configureDummyProvider(page: Page, baseUrl = 'https://csp-
 
 export async function makeWorldWithCard(page: Page) {
   const rail = page.locator('.left-rail');
-  await rail.getByRole('button', { name: '查看已有角色卡' }).click();
-  await rail.getByRole('button', { name: '＋ 新建' }).click();
-  await rail.getByLabel('名字', { exact: true }).fill('CSP 测试角色');
-  await rail.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(rail.locator('select')).toContainText('CSP 测试角色');
-  await rail.getByRole('button', { name: '返回列表' }).click();
+  await rail.getByRole('button', { name: /角色库/ }).click();
+  const library = page.locator('.library-browser');
+  await library.getByRole('button', { name: '＋ 新建' }).click();
+  await library.getByLabel('名字', { exact: true }).fill('CSP 测试角色');
+  await library.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(library.locator('.library-list')).toContainText('CSP 测试角色');
+  await page.keyboard.press('Escape');
   await rail.getByRole('button', { name: '新对话', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '新对话与新世界' });
   await dialog.getByLabel('世界名').fill('CSP 测试世界');
   await dialog.getByLabel('地点').fill('旧城北门');
   await dialog.getByLabel('CSP 测试角色').check();
   await dialog.getByRole('button', { name: '开始', exact: true }).click();
+  await expect(dialog).toBeHidden();
   await expect(page.locator('.chat-surface:not(.empty)')).toBeVisible();
 }

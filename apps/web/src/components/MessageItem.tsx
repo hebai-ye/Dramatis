@@ -11,6 +11,7 @@ import { type MouseEvent, memo, type ReactNode, type TouchEvent, useEffect, useM
 import { useBusy } from '../lib/busy-context';
 import { countRender } from '../lib/render-count';
 import { Avatar, MessageBody } from './MessageBody';
+import { ReplyTools } from './ReplyTools';
 
 /** 一条消息显示成谁说的：玩家永远是「我」，角色按当前在场名单的显示名。 */
 export function nameOf(message: Message, cast: readonly CastName[]): string {
@@ -33,7 +34,8 @@ export interface MessageHandlers {
   onStartEdit: (id: MessageId) => void;
   onCancelEdit: () => void;
   onEdit: (id: MessageId, content: string, latestContent?: () => string | null) => void | Promise<void>;
-  onRegenerate: (id: MessageId) => void;
+  onActor?: (id: InstanceId) => void;
+  onRegenerate: (id: MessageId, option?: string | number) => void;
   onDelete: (id: MessageId) => void;
   onReassign: (id: MessageId, instanceId: InstanceId) => void;
 }
@@ -296,7 +298,21 @@ export const MessageItem = memo(function MessageItem({
       onClickCapture={handlers.onClickCapture}
     >
       {message.role === 'character' ? (
-        <Avatar name={displayName} avatar={avatars[message.speakerInstanceId ?? ''] ?? null} />
+        handlers.onActor && message.speakerInstanceId ? (
+          <button
+            type="button"
+            className="actor-link"
+            aria-label={`${displayName}的角色状态`}
+            onTouchStart={(e) => e.stopPropagation()}
+            onClick={() => {
+              if (message.speakerInstanceId) handlers.onActor?.(message.speakerInstanceId);
+            }}
+          >
+            <Avatar name={displayName} avatar={avatars[message.speakerInstanceId] ?? null} />
+          </button>
+        ) : (
+          <Avatar name={displayName} avatar={avatars[message.speakerInstanceId ?? ''] ?? null} />
+        )
       ) : message.role === 'player' ? (
         <span className="avatar player-avatar" title="我" aria-hidden="true">
           我
@@ -400,6 +416,13 @@ export const MessageItem = memo(function MessageItem({
               handlers={handlers}
             />
           </MessageBody>
+        )}
+        {isLastCharacter && !editing && !archived && (
+          <ReplyTools
+            message={message}
+            manual={manualMode}
+            apply={(option) => handlers.onRegenerate(message.id, option)}
+          />
         )}
       </div>
     </article>

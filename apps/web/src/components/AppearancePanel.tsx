@@ -54,6 +54,23 @@ export function AppearancePanel({ api, disabled }: Props) {
   return (
     <>
       <section className="panel">
+        <h2>剧情排版</h2>
+        <fieldset className="kind-switch" aria-label="剧情排版">
+          {['气泡', '小说'].map((label, index) => (
+            <button
+              type="button"
+              key={label}
+              className="ghost"
+              disabled={controlsDisabled}
+              aria-pressed={Boolean(value.novel) === (index === 1)}
+              onClick={() => api.patch({ novel: index === 1 })}
+            >
+              {label}
+            </button>
+          ))}
+        </fieldset>
+      </section>
+      <section className="panel">
         <h2>色调</h2>
         <p className="hint">外观修改即时预览，并自动保存在这台设备。选哪套都随时能换回来。</p>
         {api.persistenceError === null ? (

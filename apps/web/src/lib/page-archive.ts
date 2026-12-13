@@ -33,8 +33,12 @@ export function pageCard(input: string, title = '', image = ''): PageCard | null
     else if (
       host === 'taverncard.com' &&
       path.length >= 2 &&
-      path.length <= 3 &&
-      ['card', 'cards', 'character', 'characters'].includes(path.at(-2) ?? '')
+      (path.length <= 3 ||
+        (path.length === 4 &&
+          /^[a-z]{2}$/i.test(path[0] ?? '') &&
+          path[1] === 'character' &&
+          /^[a-f0-9-]{36}$/i.test(path[2] ?? ''))) &&
+      ['card', 'cards', 'character', 'characters'].includes(path.length === 4 ? (path[1] ?? '') : (path.at(-2) ?? ''))
     )
       site = 'TavernCard';
     else return null;

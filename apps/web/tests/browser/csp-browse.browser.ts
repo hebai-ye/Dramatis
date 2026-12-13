@@ -5,7 +5,6 @@ test('目录预览、历史、跨页加入清单与收藏', async ({ browser }) 
   const { page, context } = await isolatedApp(browser);
   try {
     await configureDummyProvider(page);
-    await page.getByRole('button', { name: '发现角色卡与世界书' }).click();
     await page.evaluate(() => {
       const original = window.fetch;
       window.fetch = async (input, init) => {
@@ -33,7 +32,13 @@ test('目录预览、历史、跨页加入清单与收藏', async ({ browser }) 
         return Response.json(url.pathname === '/search' ? { data: { nodes, count: 24 } } : { node: nodes[1] });
       };
     });
-    await page.getByRole('button', { name: '浏览角色卡' }).click();
+    await page.getByRole('button', { name: '发现角色卡与世界书' }).click();
+    await expect(page.locator('.catalog-result')).toHaveCount(12);
+    const previous = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('.catalog-result').first()).toBeInViewport();
+    if (previous) await page.setViewportSize(previous);
+    await page.getByText('翻译与浏览工具').click();
     await page.getByLabel('翻译方式').selectOption('model');
     await page.getByText('整页译为中文').click();
     await expect(page.locator('.preview-hit').first()).toContainText('译文长度359');
@@ -108,6 +113,7 @@ test('手动收藏跨站档案，筛选和放大不刷新内嵌页', async ({ br
     await page.getByRole('button', { name: '稍后配置' }).click();
     const launch = page.getByRole('button', { name: '发现角色卡与世界书' });
     await launch.click();
+    await page.getByRole('button', { name: /^(收藏与导入|‹ 网页档案)$/ }).click();
     await page
       .getByLabel('粘贴网页')
       .fill('https://character-tavern.com/character/me/Alice https://chub.ai/lorebooks/me/Rain');
@@ -121,28 +127,30 @@ test('手动收藏跨站档案，筛选和放大不刷新内嵌页', async ({ br
     await page.getByRole('button', { name: '收藏网址', exact: true }).click();
     await page.locator('.modal-head').getByRole('button', { name: '关闭', exact: true }).click();
     await launch.click();
+    await page.getByRole('button', { name: /^(收藏与导入|‹ 网页档案)$/ }).click();
     await expect(cards).toHaveCount(2);
     await page.getByLabel('素材类别').selectOption('lorebooks');
     await expect(cards).toHaveCount(1);
     await expect(cards).toContainText('Rain');
     await page.getByRole('button', { name: 'Character Tavern', exact: true }).click();
-    await page.getByText('内嵌浏览').click();
-    const frame = page.locator('.site-view iframe');
+    const frame = page.locator('.embedded-tavern iframe');
+    await expect(frame).toBeVisible();
     await frame.evaluate((el) => el.setAttribute('data-probe', 'keep'));
-    await expect(page.locator('.site-view.expanded')).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(page.locator('.site-view.expanded')).toHaveCount(0);
-    await expect(page.locator('.catalog-browser')).toBeVisible();
-    await page.getByText('大屏浏览').click();
-    await expect(page.locator('.site-view.expanded')).toBeVisible();
-    await page.getByText('退出大屏').click();
-    await expect(frame).toHaveAttribute('data-probe', 'keep');
-    await page.getByText('收起原站').click();
     await page.getByText('原站热门榜', { exact: true }).click();
     await expect(frame).toHaveAttribute('src', 'https://character-tavern.com/');
-    await expect(page.locator('.site-view.expanded')).toBeVisible();
-    await page.getByText('分类目录', { exact: true }).click();
-    await expect(frame).toHaveAttribute('src', 'https://character-tavern.com/search/cards');
+    const dock = page.locator('.source-dock');
+    expect((await dock.boundingBox())?.y).toBeLessThan(60);
+    await page.setViewportSize({ width: 320, height: 720 });
+    expect((await dock.boundingBox())?.y).toBeGreaterThan(600);
+    expect(await dock.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await dock.getByText('TavernCard', { exact: true }).click();
+    await expect(page.locator('.tc-index article')).toHaveCount(12);
+    await dock.getByText('Character Tavern').click();
+    await expect(frame).toHaveAttribute('data-probe', 'keep');
+    await page.locator('.modal-head').getByRole('button', { name: '关闭', exact: true }).click();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await launch.click();
+    await expect(frame).toBeVisible();
   } finally {
     await context.close();
   }
@@ -153,6 +161,7 @@ test('全屏浏览世界书榜单，翻页和后退保留原站分类', async ({
   try {
     await page.getByRole('button', { name: '稍后配置' }).click();
     await page.getByRole('button', { name: '发现角色卡与世界书' }).click();
+    await page.getByRole('button', { name: /^(收藏与导入|‹ 网页档案)$/ }).click();
     await page.evaluate(() => {
       const original = window.fetch;
       window.fetch = async (input, init) => {
@@ -174,6 +183,7 @@ test('全屏浏览世界书榜单，翻页和后退保留原站分类', async ({
     const bounds = await app.boundingBox();
     expect(bounds).toEqual({ x: 0, y: 0, ...page.viewportSize() });
     await page.getByText('世界书热门榜', { exact: true }).click();
+    await page.getByText('翻译与浏览工具').click();
     const first = page.locator('.catalog-result').first();
     await expect(first).toContainText('lorebooks-trending--1-0');
     await page.getByText('收藏榜', { exact: true }).click();
@@ -235,6 +245,7 @@ test('成人开关默认关闭，年龄及告知双确认后生效，关闭后�
     await page.reload();
     await page.getByRole('button', { name: '稍后配置' }).click();
     await discover.click();
+    await page.getByRole('button', { name: /^(收藏与导入|‹ 网页档案)$/ }).click();
     await page.evaluate(() => {
       const orig = window.fetch;
       window.fetch = async (input, init) => {
@@ -261,6 +272,7 @@ test('成人开关默认关闭，年龄及告知双确认后生效，关闭后�
     await expect(toggle).not.toBeChecked();
     await close.click();
     await discover.click();
+    await page.getByRole('button', { name: /^(收藏与导入|‹ 网页档案)$/ }).click();
     await expect(page.getByText('浏览角色卡', { exact: true })).toBeVisible();
     await expect(badge).toHaveCount(0);
     await expect(page.getByText('分级测试素材')).toHaveCount(0);
@@ -276,6 +288,7 @@ test('成人开关默认关闭，年龄及告知双确认后生效，关闭后�
     await confirm.click();
     await close.click();
     await discover.click();
+    await page.getByRole('button', { name: /^(收藏与导入|‹ 网页档案)$/ }).click();
     await page.getByLabel('素材类别').selectOption('adult');
     await expect(page.locator('.web-card')).toHaveCount(1);
     await expect(page.locator('.web-card')).toContainText('分级测试素材');

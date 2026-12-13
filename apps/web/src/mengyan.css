@@ -1672,3 +1672,131 @@ html[data-theme="tavern"] .app.has-bg {
 .book-mounts button {
   min-height: 38px;
 }
+
+.catalog-browser .source-dock {
+  position: fixed;
+  z-index: 5;
+  top: max(8px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  background: var(--panel);
+  padding: 4px;
+  border-radius: 16px;
+  border: 1px solid var(--hairline);
+  box-shadow: 0 2px 10px #15285412;
+}
+.catalog-browser .source-dock button {
+  white-space: nowrap;
+  min-height: 36px;
+  padding: 5px 16px;
+  border-radius: 12px;
+  font-size: 14px;
+}
+.catalog-browser .source-dock [aria-pressed="true"] {
+  background: #176ad6;
+  color: white;
+}
+.catalog-browser .modal-head {
+  min-height: 56px;
+}
+.discovery .embedded-tavern[hidden],
+.discovery > [hidden] {
+  display: none;
+}
+.embedded-tavern iframe {
+  display: block;
+  border: 0;
+  width: 100%;
+  height: calc(100dvh - 150px);
+  margin-top: 8px;
+  border-radius: 14px;
+  background: white;
+}
+.browser-simple .page-translator > :not(.web-notice) {
+  display: none;
+}
+.browser-simple .page-translator:not(:has(.web-notice)) {
+  display: none;
+}
+.tc-index {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 14px;
+  margin-top: 18px;
+}
+.tc-index article {
+  display: grid;
+  gap: 16px;
+  border-radius: 18px;
+  padding: 20px;
+  border: 1px solid var(--hairline);
+  background: linear-gradient(135deg, #739ddd14, transparent);
+}
+.tc-index strong {
+  font-size: 18px;
+}
+.tc-index:empty::before {
+  content: "没有找到匹配角色";
+}
+@media (max-width: 820px) {
+  .catalog-browser .source-dock {
+    top: auto;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    width: min(96vw, 420px);
+    border-radius: 28px;
+    box-shadow: 0 6px 26px #182e5530;
+    background: color-mix(in srgb, var(--panel) 88%, transparent);
+    backdrop-filter: blur(22px) saturate(150%);
+  }
+  .catalog-browser .source-dock button {
+    flex: 1 0 auto;
+    font-size: clamp(11px, 3.45vw, 14px);
+    padding: 4px;
+    min-height: 44px;
+    border-radius: 24px;
+  }
+  .catalog-browser .modal-body {
+    padding-bottom: calc(80px + env(safe-area-inset-bottom));
+    scroll-padding-bottom: 90px;
+  }
+  .embedded-tavern iframe {
+    height: calc(100dvh - 240px);
+  }
+}
+
+.browser-simple .discovery-browser > .file-import,
+.browser-simple .discovery-browser > details:not(.chosen),
+.browser-simple .board-tools ~ small.hint,
+.browser-simple .recommend-bar,
+.browser-simple .tag-filter,
+.browser-simple .tag-filter ~ .shelf-actions,
+.browser-simple .catalog-search + .hint {
+  display: none;
+}
+.browser-simple .board-tools {
+  margin: 0;
+}
+.browser-simple .board-tabs {
+  flex-wrap: nowrap;
+  overflow: auto;
+  max-width: 100%;
+}
+.browser-simple .board-tabs button {
+  flex: none;
+}
+.browser-simple .discovery-browser > section > h3 {
+  font-size: 15px;
+  margin: 12px 0;
+}
+.browser-simple .discovery-browser > .shelf-actions strong {
+  display: none;
+}
+.browser-simple .discovery-browser > .shelf-actions {
+  justify-content: flex-start;
+}
+.browser-simple .discovery-browser {
+  gap: 6px;
+}

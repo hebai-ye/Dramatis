@@ -39,6 +39,7 @@ test('试演仅在清单保留，支持备用开场白', async ({ browser }) => 
   try {
     await configureDummyProvider(page);
     await page.getByRole('button', { name: '发现角色卡与世界书' }).click();
+    await page.getByText('收藏与导入', { exact: true }).click();
     await page
       .locator('.discovery input[type=file]')
       .last()
@@ -66,6 +67,7 @@ test('试演仅在清单保留，支持备用开场白', async ({ browser }) => 
     await page.getByPlaceholder('例如：稍后试演').fill('夜读');
     await page.getByText('仅存入素材库').click();
     await page.getByRole('button', { name: '发现角色卡与世界书' }).click();
+    await page.getByText('收藏与导入', { exact: true }).click();
     await page.getByText(/本机合集 ·/).click();
     await page.getByText(/夜读 · 加入清单/).click();
     await expect(page.getByText('临时试演')).toBeVisible();
@@ -243,6 +245,7 @@ test('聊天中可批量挂载和移除世界书，下一次请求和刷新后�
     await configureDummyProvider(page);
     await makeWorldWithCard(page);
     await page.getByRole('button', { name: '发现素材 · 酒馆目录' }).click();
+    await page.getByText('收藏与导入', { exact: true }).click();
     await page
       .locator('.discovery input[type=file]')
       .last()

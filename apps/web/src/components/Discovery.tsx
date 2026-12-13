@@ -16,9 +16,10 @@ import {
   type Picked,
   searchChub,
 } from '../lib/discovery';
-import { type PageCard, pageCard, readShelf } from '../lib/page-archive';
+import { type PageCard, pageCard, readShelf, type Site, sites as sources } from '../lib/page-archive';
 import { rankCharacters } from '../lib/recommend';
 import type { SessionApi } from '../lib/session';
+import { tavernIndex } from '../lib/tavern-index';
 import type { TranslatorConfig } from '../lib/translation';
 import { useDialogActions } from './DialogShell';
 import { PageShelf } from './PageShelf';
@@ -137,7 +138,25 @@ function BrowserSession({
   const draft = Object.values(drafts).some(Boolean);
   const [tabs, setTabs] = useState<BrowserTab[]>(() => [emptyTab(1)]);
   const [tabId, setTabId] = useState(1);
-  const [sites, setSites] = useState<Record<number, string>>({});
+  const lastSiteKey = `mengyan.browser.site.${account}`;
+  const [source, setSource] = useState<Site>(() => {
+    try {
+      const last = localStorage.getItem(lastSiteKey);
+      if (last === 'Character Tavern' || last === 'TavernCard') return last;
+    } catch {
+      /* Storage is optional. */
+    }
+    return 'Chub AI';
+  });
+  const [mountedFrame, setMountedFrame] = useState(source === 'Character Tavern');
+  const [trending, setTrending] = useState(false);
+  const [tools, setTools] = useState(false);
+  const [filter, setFilter] = useState('');
+  const [opening, setOpening] = useState(true);
+  const [openingError, setOpeningError] = useState(false);
+  const positions = useRef<Partial<Record<Site, number>>>({});
+  const [archiveSite, setArchiveSite] = useState<Site>('Chub AI');
+
   const nextId = useRef(2);
   const [recommend, setRecommend] = useState(false);
   const [readerOrder, setReaderOrder] = useState<Hit[] | null>(null);
@@ -396,815 +415,989 @@ function BrowserSession({
     });
   }
   const cards = items.filter((i) => !('entries' in i.item)).length;
+  useEffect(() => {
+    if (source !== 'Chub AI' || !opening) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 12000);
+    let disposed = false;
+    searchChub('characters', '', 1, controller.signal, defaultBoard, allowAdult)
+      .then((page) => {
+        if (!disposed) setResults({ ...page, kind: 'characters', query: '', board: defaultBoard, page: 1 });
+      })
+      .catch(() => {
+        if (!disposed) setOpeningError(true);
+      })
+      .finally(() => {
+        window.clearTimeout(timer);
+        if (!disposed) setOpening(false);
+      });
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [source, opening, allowAdult]);
+  function switchSource(next: Site) {
+    if (locked) return;
+    if (source === next && (next !== 'Chub AI' || results || opening)) return;
+    if (source !== next) positions.current[source] = scroller()?.scrollTop ?? 0;
+    if (next === 'Character Tavern') setMountedFrame(true);
+    setSource(next);
+    try {
+      localStorage.setItem(lastSiteKey, next);
+    } catch {
+      /* Session only. */
+    }
+    if (next === 'Chub AI' && !results && !opening) {
+      setOpeningError(false);
+      setOpening(true);
+    }
+    pendingScroll.current = positions.current[next] ?? 0;
+    setVisitId((v) => v + 1);
+  }
+  function showArchive() {
+    setArchiveSite(source);
+    setSource('Chub AI');
+    setOpening(false);
+    setOpeningError(false);
+    if (source !== 'Chub AI') positions.current[source] = scroller()?.scrollTop ?? 0;
+    visit({ result: null, scroll: 0 });
+  }
   return (
     <div className="discovery" ref={root}>
-      <TranslatorPanel
-        config={providers}
-        toolbar={
-          <>
-            <div className="tab-strip">
-              <div className="tab-scroll">
-                {tabs.map((t) => (
-                  <button
-                    type="button"
-                    className="ghost"
-                    key={t.id}
-                    aria-pressed={t.id === tabId}
-                    disabled={locked}
-                    onClick={() => {
-                      if (t.id !== tabId) changeTab(t, 'switch');
-                    }}
-                  >
-                    {t.id} ·{' '}
-                    {(t.id === tabId ? results : t.view.result)
-                      ? tabName(t.id === tabId ? results : t.view.result)
-                      : (sites[t.id] ?? '网页档案')}
-                    {drafts[t.id] ? ' •' : ''}
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                className="ghost"
-                aria-label="新建浏览标签页"
-                disabled={locked}
-                onClick={() => changeTab(emptyTab(nextId.current++), 'new')}
-              >
-                ＋
-              </button>
-              {tabs.length > 1 && (
+      <nav className="source-dock" aria-label="酒馆网站">
+        {(Object.keys(sources) as Site[]).map((name) => (
+          <button
+            className="ghost"
+            type="button"
+            key={name}
+            aria-pressed={source === name && (name !== 'Chub AI' || !!results || opening || openingError)}
+            disabled={locked}
+            onClick={() => switchSource(name)}
+          >
+            {name}
+          </button>
+        ))}
+      </nav>
+      {mountedFrame && (
+        <div className="embedded-tavern" hidden={source !== 'Character Tavern'}>
+          <div className="shelf-actions">
+            <button type="button" className="ghost" onClick={() => setTrending((x) => !x)}>
+              {trending ? '分类目录' : '原站热门榜'}
+            </button>
+            <button type="button" className="ghost" onClick={showArchive}>
+              收藏与导入
+            </button>
+            <a
+              href={trending ? 'https://character-tavern.com/' : sources['Character Tavern']}
+              target="_blank"
+              rel="noreferrer"
+            >
+              原站与扩展翻译 ↗
+            </a>
+          </div>
+          <iframe
+            title="Character Tavern 原站"
+            src={trending ? 'https://character-tavern.com/' : sources['Character Tavern']}
+            referrerPolicy="no-referrer"
+            sandbox="allow-forms allow-scripts allow-same-origin allow-downloads allow-popups"
+          />
+        </div>
+      )}
+      {source === 'TavernCard' && (
+        <section>
+          <h2>TavernCard</h2>
+          <div className="shelf-actions">
+            <input
+              type="search"
+              aria-label="筛选 TavernCard"
+              placeholder="按角色名筛选"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            />
+            <button type="button" className="ghost" onClick={showArchive}>
+              收藏与导入
+            </button>
+          </div>
+          <p className="hint">探索页索引 · 2026-12-14 · 原站限制内嵌。可在此收藏，详情在新窗口打开。</p>
+          <div className="tc-index">
+            {tavernIndex
+              .filter((x) => x.name.toLowerCase().includes(filter.trim().toLowerCase()))
+              .map((x) => {
+                const card = pageCard(x.url, x.name);
+                if (!card) return null;
+                const included = shelf.some((d) => d.url === x.url);
+                return (
+                  <article key={x.url}>
+                    <strong>{x.name}</strong>
+                    <a href={x.url} target="_blank" rel="noreferrer">
+                      角色详情 ↗
+                    </a>
+                    <button
+                      type="button"
+                      className="ghost"
+                      disabled={included}
+                      onClick={() => {
+                        try {
+                          store([card, ...shelf]);
+                        } catch {
+                          setError('收藏失败，请检查存储空间。');
+                        }
+                      }}
+                    >
+                      {included ? '已收藏' : '收藏网址'}
+                    </button>
+                  </article>
+                );
+              })}
+          </div>
+          {error && <p role="alert">{error}</p>}
+        </section>
+      )}
+      {source === 'Chub AI' && (opening || openingError) && (
+        <div className="shelf-actions">
+          <span role="status">{opening ? '正在载入 Chub AI 角色目录…' : '暂时无法读取 Chub AI 目录。'}</span>
+          {openingError && (
+            <button type="button" onClick={() => switchSource('Chub AI')}>
+              重试
+            </button>
+          )}
+          <button type="button" className="ghost" onClick={showArchive}>
+            收藏与导入
+          </button>
+        </div>
+      )}
+      <div
+        hidden={source !== 'Chub AI' || opening || openingError}
+        className={tools || !results ? 'browser-tools' : 'browser-simple'}
+      >
+        <button
+          type="button"
+          className="ghost"
+          hidden={!results}
+          aria-expanded={tools}
+          onClick={() => setTools(!tools)}
+        >
+          {tools ? '收起工具' : '翻译与浏览工具'}
+        </button>
+        <TranslatorPanel
+          config={providers}
+          toolbar={
+            <>
+              <div className="tab-strip">
+                <div className="tab-scroll">
+                  {tabs.map((t) => (
+                    <button
+                      type="button"
+                      className="ghost"
+                      key={t.id}
+                      aria-pressed={t.id === tabId}
+                      disabled={locked}
+                      onClick={() => {
+                        if (t.id !== tabId) changeTab(t, 'switch');
+                      }}
+                    >
+                      {t.id} ·{' '}
+                      {(t.id === tabId ? results : t.view.result)
+                        ? tabName(t.id === tabId ? results : t.view.result)
+                        : '网页档案'}
+                      {drafts[t.id] ? ' •' : ''}
+                    </button>
+                  ))}
+                </div>
                 <button
                   type="button"
                   className="ghost"
-                  aria-label="关闭当前标签页"
-                  title={drafts[tabId] ? '请先收藏或清空待收藏网址' : '关闭当前标签页'}
-                  disabled={locked || drafts[tabId]}
-                  onClick={() => {
-                    const i = tabs.findIndex((t) => t.id === tabId);
-                    const target = tabs[i - 1] ?? tabs[i + 1];
-                    if (target) changeTab(target, 'close');
-                  }}
+                  aria-label="新建浏览标签页"
+                  disabled={locked}
+                  onClick={() => changeTab(emptyTab(nextId.current++), 'new')}
                 >
-                  ×
+                  ＋
                 </button>
-              )}
-            </div>
-            <nav className="web-nav" aria-label="网页浏览">
-              <button
-                className="ghost"
-                type="button"
-                disabled={locked || !past.length}
-                aria-label="后退"
-                onClick={() => {
-                  const v = past.at(-1);
-                  if (v) visit(v, 'back');
-                }}
-              >
-                ‹
-              </button>
-              <button
-                className="ghost"
-                type="button"
-                disabled={locked || !future.length}
-                aria-label="前进"
-                onClick={() => {
-                  const v = future.at(-1);
-                  if (v) visit(v, 'forward');
-                }}
-              >
-                ›
-              </button>
-              <button className="ghost" type="button" onClick={() => scroller()?.scrollTo({ top: 0 })} title="回到顶部">
-                {results ? `${results.kind === 'characters' ? '角色卡' : '世界书'} · ${results.page}` : '网页档案'} ↑
-              </button>
-              <button className="ghost" type="button" disabled={!items.length} onClick={showChosen}>
-                清单 {items.length}
-              </button>
-            </nav>
-            {(busy || error || status) && (
-              <div className="web-notice" role={error ? 'alert' : 'status'}>
-                {busy || error || status}
-                {!busy && (
+                {tabs.length > 1 && (
                   <button
                     type="button"
                     className="ghost"
-                    aria-label="关闭浏览提示"
+                    aria-label="关闭当前标签页"
+                    title={drafts[tabId] ? '请先收藏或清空待收藏网址' : '关闭当前标签页'}
+                    disabled={locked || drafts[tabId]}
                     onClick={() => {
-                      setError('');
-                      setStatus('');
+                      const i = tabs.findIndex((t) => t.id === tabId);
+                      const target = tabs[i - 1] ?? tabs[i + 1];
+                      if (target) changeTab(target, 'close');
                     }}
                   >
                     ×
                   </button>
                 )}
               </div>
-            )}
-          </>
-        }
-      >
-        {collections.length > 0 && (
-          <details>
-            <summary>本机合集 · {collections.length}</summary>
-            {collections.map((c) => {
-              const available = [
-                ...session.library.cards.filter((x) => c.cardIds.includes(x.id)),
-                ...session.library.worldBooks.filter((x) => c.bookIds.includes(x.id)),
-              ];
-              return (
-                <div className="shelf-actions" key={c.id}>
-                  <button
-                    type="button"
-                    disabled={locked || !available.length}
-                    onClick={() => {
-                      add(
-                        available.map((item) => ({
-                          item,
-                          key: `library:${item.id}`,
-                          source: c.name,
-                          warnings: [],
-                          related: [],
-                        })),
-                      );
-                      requestAnimationFrame(showChosen);
-                    }}
-                  >
-                    {c.name} · 加入清单 {available.length}/{c.cardIds.length + c.bookIds.length}
-                  </button>
-                  <button
-                    type="button"
-                    className="ghost"
-                    disabled={locked}
-                    onClick={() =>
-                      void run('移除合集…', async () => {
-                        if (!db) return;
-                        const all = (await db.repository.getMeta<Collection[]>(collectionKey)) ?? [];
-                        const next = all.filter((x) => x.id !== c.id);
-                        await db.repository.setMeta(collectionKey, next);
-                        setCollections(next);
-                      })
-                    }
-                  >
-                    移除合集，保留素材
-                  </button>
-                </div>
-              );
-            })}
-          </details>
-        )}
-        {tabs.map((t) => (
-          <div key={t.id} hidden={tab !== 'tavern' || t.id !== tabId}>
-            <PageShelf
-              onSite={(site) => setSites((prev) => ({ ...prev, [t.id]: site }))}
-              allowAdult={allowAdult}
-              saved={shelf}
-              store={store}
-              unsaved={(value) => setDrafts((prev) => ({ ...prev, [t.id]: value }))}
-              locked={locked}
-              load={(d) => void run('读取公开定义…', async (signal) => add(await downloadPage(d, signal, allowAdult)))}
-              browse={(kind, sort = 'default', adultOnly = false) =>
-                search(1, kind, '', { sort, topic: '', adultOnly })
-              }
-            />
-          </div>
-        ))}
-        {tab !== 'tavern' ? (
-          <>
-            <div className="shelf-actions">
-              <button
-                type="button"
-                className="ghost"
-                disabled={locked}
-                onClick={() => {
-                  visit({ result: null, scroll: 0 });
-                }}
-              >
-                ‹ 网页档案
-              </button>
-              <strong>Chub AI · {tab === 'characters' ? '角色卡' : '世界书'}</strong>
-              <button
-                className="ghost"
-                type="button"
-                disabled={locked}
-                onClick={() => {
-                  search(1, tab === 'characters' ? 'lorebooks' : 'characters', '', board);
-                }}
-              >
-                {tab === 'characters' ? '看世界书' : '看角色卡'}
-              </button>
-            </div>
-            <form
-              className="catalog-search"
-              onSubmit={(e) => {
-                e.preventDefault();
-                search(1);
-              }}
-            >
-              <input
-                type="search"
-                aria-label="搜索 Chub"
-                maxLength={100}
-                placeholder={tab === 'characters' ? '角色名、作者或关键词' : '世界书名称或关键词'}
-                value={query}
-                disabled={locked}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                }}
-              />
-              <button disabled={locked} type="submit">
-                {query.trim() ? '搜索' : '浏览'}
-              </button>
-            </form>
-            <p className="hint">
-              搜索词会发送给 Chub AI，不传对话或 Key。{allowAdult ? '已允许成人内容 · 18+。' : '仅请求普通分级结果。'}{' '}
-              <a
-                target="_blank"
-                rel="noreferrer"
-                href={tab === 'characters' ? 'https://chub.ai/characters' : 'https://chub.ai/lorebooks'}
-              >
-                原站 ↗
-              </a>
-            </p>
-          </>
-        ) : null}
-        <input
-          hidden
-          type="file"
-          multiple
-          accept=".png,.json"
-          ref={file}
-          onChange={(e) => {
-            chooseFiles(Array.from(e.target.files ?? []));
-            e.target.value = '';
-          }}
-        />
-        <button type="button" className="ghost" disabled={locked} onClick={() => file.current?.click()}>
-          ＋ 添加下载的 PNG / JSON 文件
-        </button>
-        {local.length ? (
-          <section>
-            <div className="shelf-actions">
-              <strong>本次文件 · {local.length}</strong>
-              <button type="button" disabled={locked} onClick={() => add(local)}>
-                全选文件
-              </button>
-            </div>
-            <div className="gallery">
-              {local.map((p) => {
-                const checked = items.some((i) => i.key === p.key);
-                return (
-                  <article className="web-card" key={p.key}>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        disabled={locked || saved.current.has(p.item.id)}
-                        onChange={() => (checked ? setItems(items.filter((i) => i.key !== p.key)) : add([p]))}
-                      />
-                      <span className="hint">{'entries' in p.item ? '世界书' : '角色卡'}</span>
-                      <strong>
-                        <Translated text={p.item.name} />
-                      </strong>
-                      <small>{p.source}</small>
-                    </label>
-                    <details>
-                      <summary>查看内容</summary>
-
-                      <p>
-                        {'entries' in p.item ? (
-                          p.item.entries.map((e) => <Translated key={e.id} text={`${e.content}\n`} />)
-                        ) : (
-                          <Translated text={p.item.description} />
-                        )}
-                      </p>
-                    </details>
-                  </article>
-                );
-              })}
-            </div>
-          </section>
-        ) : null}
-        {items.length ? (
-          <details ref={chosen} className="chosen" open={!results}>
-            <summary>已选清单 · {items.length}　查看与保存</summary>
-            <h3>
-              待导入 · {cards} 张角色卡 · {items.length - cards} 本世界书
-            </h3>
-            {items.map(({ key, item, related, warnings, source }) => (
-              <div key={key} className="pick">
-                <details>
-                  <summary>
-                    {'entries' in item ? `世界书 · ${item.entries.length} 条` : '角色卡'}　
-                    <Translated text={item.name} />
-                  </summary>
-                  <p className="hint">{source}</p>
-                  {'entries' in item ? (
-                    item.entries.map((e, i) => (
-                      <details key={e.id}>
-                        <summary>
-                          {e.disabled ? '已停用 · ' : ''}
-                          <Translated text={e.title || e.keys.join('、') || `条目 ${i + 1}`} />
-                        </summary>
-
-                        <p>
-                          <Translated text={e.content} />
-                        </p>
-                      </details>
-                    ))
-                  ) : (
-                    <>
-                      <p>
-                        <Translated text={item.description} />
-                      </p>
-                      <p>
-                        <Translated text={item.personality} />
-                      </p>
-                    </>
-                  )}
-                  {warnings.length ? (
-                    <details>
-                      <summary>兼容提示 · {warnings.length}</summary>
-                      {warnings.map((w, i) => (
-                        <p key={String(i) + w} className="hint">
-                          {w}
-                        </p>
-                      ))}
-                    </details>
-                  ) : null}
-                </details>
-                {!('entries' in item) && (
-                  <Trial
-                    db={db}
-                    card={item}
-                    config={providers}
-                    locked={locked}
-                    books={items.flatMap((p) => ('entries' in p.item ? [p.item] : []))}
-                  />
-                )}
-                {related.map((id) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className="ghost"
-                    disabled={locked || items.some((p) => p.key === `lorebooks:${id}`)}
-                    onClick={() => fetchPick('lorebooks', id)}
-                  >
-                    ＋ 关联世界书 #{id}
-                  </button>
-                ))}
+              <nav className="web-nav" aria-label="网页浏览">
                 <button
-                  type="button"
                   className="ghost"
-                  disabled={locked || saved.current.has(item.id)}
-                  onClick={() => setItems(items.filter((i) => i.key !== key))}
+                  type="button"
+                  disabled={locked || !past.length}
+                  aria-label="后退"
+                  onClick={() => {
+                    const v = past.at(-1);
+                    if (v) visit(v, 'back');
+                  }}
                 >
-                  {saved.current.has(item.id) ? '已保存' : '移除'}
+                  ‹
                 </button>
-              </div>
-            ))}
-            <label>
-              同时创建本机合集（选填）
-              <input
-                value={collectionName}
-                maxLength={48}
-                disabled={locked}
-                placeholder="例如：稍后试演"
-                onChange={(e) => setCollectionName(e.target.value)}
-              />
-            </label>
-            <p className="hint">展开核对内容。保存后可在新世界确认角色和启用的世界书，不改变当前世界。</p>
-            <div className="catalog-actions">
-              <button type="button" className="ghost" disabled={locked} onClick={() => save(false)}>
-                仅存入素材库
-              </button>
-              <button type="button" disabled={locked} onClick={() => save(true)}>
-                保存并配置新世界
-              </button>
-            </div>
-          </details>
-        ) : null}
-        {results ? (
-          <section>
-            {results.single ? (
-              <h3>独立阅读 · {results.kind === 'characters' ? '角色卡' : '世界书'}</h3>
-            ) : (
-              <>
-                <div className="board-tools">
-                  {allowAdult && (
+                <button
+                  className="ghost"
+                  type="button"
+                  disabled={locked || !future.length}
+                  aria-label="前进"
+                  onClick={() => {
+                    const v = future.at(-1);
+                    if (v) visit(v, 'forward');
+                  }}
+                >
+                  ›
+                </button>
+                <button
+                  className="ghost"
+                  type="button"
+                  onClick={() => scroller()?.scrollTo({ top: 0 })}
+                  title="回到顶部"
+                >
+                  {results ? `${results.kind === 'characters' ? '角色卡' : '世界书'} · ${results.page}` : '网页档案'} ↑
+                </button>
+                <button className="ghost" type="button" disabled={!items.length} onClick={showChosen}>
+                  清单 {items.length}
+                </button>
+              </nav>
+              {(busy || error || status) && (
+                <div className="web-notice" role={error ? 'alert' : 'status'}>
+                  {busy || error || status}
+                  {!busy && (
+                    <button
+                      type="button"
+                      className="ghost"
+                      aria-label="关闭浏览提示"
+                      onClick={() => {
+                        setError('');
+                        setStatus('');
+                      }}
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              )}
+            </>
+          }
+        >
+          {collections.length > 0 && (
+            <details>
+              <summary>本机合集 · {collections.length}</summary>
+              {collections.map((c) => {
+                const available = [
+                  ...session.library.cards.filter((x) => c.cardIds.includes(x.id)),
+                  ...session.library.worldBooks.filter((x) => c.bookIds.includes(x.id)),
+                ];
+                return (
+                  <div className="shelf-actions" key={c.id}>
+                    <button
+                      type="button"
+                      disabled={locked || !available.length}
+                      onClick={() => {
+                        add(
+                          available.map((item) => ({
+                            item,
+                            key: `library:${item.id}`,
+                            source: c.name,
+                            warnings: [],
+                            related: [],
+                          })),
+                        );
+                        requestAnimationFrame(showChosen);
+                      }}
+                    >
+                      {c.name} · 加入清单 {available.length}/{c.cardIds.length + c.bookIds.length}
+                    </button>
                     <button
                       type="button"
                       className="ghost"
                       disabled={locked}
-                      aria-pressed={!!board.adultOnly}
-                      onClick={() => search(1, results.kind, results.query, { ...board, adultOnly: !board.adultOnly })}
+                      onClick={() =>
+                        void run('移除合集…', async () => {
+                          if (!db) return;
+                          const all = (await db.repository.getMeta<Collection[]>(collectionKey)) ?? [];
+                          const next = all.filter((x) => x.id !== c.id);
+                          await db.repository.setMeta(collectionKey, next);
+                          setCollections(next);
+                        })
+                      }
                     >
-                      成人专区 · 18+
+                      移除合集，保留素材
+                    </button>
+                  </div>
+                );
+              })}
+            </details>
+          )}
+          {tabs.map((t) => (
+            <div key={t.id} hidden={tab !== 'tavern' || t.id !== tabId}>
+              <PageShelf
+                site={archiveSite}
+                allowAdult={allowAdult}
+                saved={shelf}
+                store={store}
+                unsaved={(value) => setDrafts((prev) => ({ ...prev, [t.id]: value }))}
+                locked={locked}
+                load={(d) =>
+                  void run('读取公开定义…', async (signal) => add(await downloadPage(d, signal, allowAdult)))
+                }
+                browse={(kind, sort = 'default', adultOnly = false) =>
+                  search(1, kind, '', { sort, topic: '', adultOnly })
+                }
+              />
+            </div>
+          ))}
+          {tab !== 'tavern' ? (
+            <>
+              <div className="shelf-actions">
+                <button
+                  type="button"
+                  className="ghost"
+                  disabled={locked}
+                  onClick={() => {
+                    showArchive();
+                  }}
+                >
+                  ‹ 网页档案
+                </button>
+                <strong>Chub AI · {tab === 'characters' ? '角色卡' : '世界书'}</strong>
+                <button
+                  className="ghost"
+                  type="button"
+                  disabled={locked}
+                  onClick={() => {
+                    search(1, tab === 'characters' ? 'lorebooks' : 'characters', '', board);
+                  }}
+                >
+                  {tab === 'characters' ? '看世界书' : '看角色卡'}
+                </button>
+              </div>
+              <form
+                className="catalog-search"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  search(1);
+                }}
+              >
+                <input
+                  type="search"
+                  aria-label="搜索 Chub"
+                  maxLength={100}
+                  placeholder={tab === 'characters' ? '角色名、作者或关键词' : '世界书名称或关键词'}
+                  value={query}
+                  disabled={locked}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                  }}
+                />
+                <button disabled={locked} type="submit">
+                  {query.trim() ? '搜索' : '浏览'}
+                </button>
+              </form>
+              <p className="hint">
+                搜索词会发送给 Chub AI，不传对话或 Key。{allowAdult ? '已允许成人内容 · 18+。' : '仅请求普通分级结果。'}{' '}
+                <a
+                  target="_blank"
+                  rel="noreferrer"
+                  href={tab === 'characters' ? 'https://chub.ai/characters' : 'https://chub.ai/lorebooks'}
+                >
+                  原站 ↗
+                </a>
+              </p>
+            </>
+          ) : null}
+          <input
+            hidden
+            type="file"
+            multiple
+            accept=".png,.json"
+            ref={file}
+            onChange={(e) => {
+              chooseFiles(Array.from(e.target.files ?? []));
+              e.target.value = '';
+            }}
+          />
+          <button type="button" className="ghost file-import" disabled={locked} onClick={() => file.current?.click()}>
+            ＋ 添加下载的 PNG / JSON 文件
+          </button>
+          {local.length ? (
+            <section>
+              <div className="shelf-actions">
+                <strong>本次文件 · {local.length}</strong>
+                <button type="button" disabled={locked} onClick={() => add(local)}>
+                  全选文件
+                </button>
+              </div>
+              <div className="gallery">
+                {local.map((p) => {
+                  const checked = items.some((i) => i.key === p.key);
+                  return (
+                    <article className="web-card" key={p.key}>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={locked || saved.current.has(p.item.id)}
+                          onChange={() => (checked ? setItems(items.filter((i) => i.key !== p.key)) : add([p]))}
+                        />
+                        <span className="hint">{'entries' in p.item ? '世界书' : '角色卡'}</span>
+                        <strong>
+                          <Translated text={p.item.name} />
+                        </strong>
+                        <small>{p.source}</small>
+                      </label>
+                      <details>
+                        <summary>查看内容</summary>
+
+                        <p>
+                          {'entries' in p.item ? (
+                            p.item.entries.map((e) => <Translated key={e.id} text={`${e.content}\n`} />)
+                          ) : (
+                            <Translated text={p.item.description} />
+                          )}
+                        </p>
+                      </details>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          ) : null}
+          {items.length ? (
+            <details ref={chosen} className="chosen" open={!results}>
+              <summary>已选清单 · {items.length}　查看与保存</summary>
+              <h3>
+                待导入 · {cards} 张角色卡 · {items.length - cards} 本世界书
+              </h3>
+              {items.map(({ key, item, related, warnings, source }) => (
+                <div key={key} className="pick">
+                  <details>
+                    <summary>
+                      {'entries' in item ? `世界书 · ${item.entries.length} 条` : '角色卡'}　
+                      <Translated text={item.name} />
+                    </summary>
+                    <p className="hint">{source}</p>
+                    {'entries' in item ? (
+                      item.entries.map((e, i) => (
+                        <details key={e.id}>
+                          <summary>
+                            {e.disabled ? '已停用 · ' : ''}
+                            <Translated text={e.title || e.keys.join('、') || `条目 ${i + 1}`} />
+                          </summary>
+
+                          <p>
+                            <Translated text={e.content} />
+                          </p>
+                        </details>
+                      ))
+                    ) : (
+                      <>
+                        <p>
+                          <Translated text={item.description} />
+                        </p>
+                        <p>
+                          <Translated text={item.personality} />
+                        </p>
+                      </>
+                    )}
+                    {warnings.length ? (
+                      <details>
+                        <summary>兼容提示 · {warnings.length}</summary>
+                        {warnings.map((w, i) => (
+                          <p key={String(i) + w} className="hint">
+                            {w}
+                          </p>
+                        ))}
+                      </details>
+                    ) : null}
+                  </details>
+                  {!('entries' in item) && (
+                    <Trial
+                      db={db}
+                      card={item}
+                      config={providers}
+                      locked={locked}
+                      books={items.flatMap((p) => ('entries' in p.item ? [p.item] : []))}
+                    />
+                  )}
+                  {related.map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className="ghost"
+                      disabled={locked || items.some((p) => p.key === `lorebooks:${id}`)}
+                      onClick={() => fetchPick('lorebooks', id)}
+                    >
+                      ＋ 关联世界书 #{id}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="ghost"
+                    disabled={locked || saved.current.has(item.id)}
+                    onClick={() => setItems(items.filter((i) => i.key !== key))}
+                  >
+                    {saved.current.has(item.id) ? '已保存' : '移除'}
+                  </button>
+                </div>
+              ))}
+              <label>
+                同时创建本机合集（选填）
+                <input
+                  value={collectionName}
+                  maxLength={48}
+                  disabled={locked}
+                  placeholder="例如：稍后试演"
+                  onChange={(e) => setCollectionName(e.target.value)}
+                />
+              </label>
+              <p className="hint">展开核对内容。保存后可在新世界确认角色和启用的世界书，不改变当前世界。</p>
+              <div className="catalog-actions">
+                <button type="button" className="ghost" disabled={locked} onClick={() => save(false)}>
+                  仅存入素材库
+                </button>
+                <button type="button" disabled={locked} onClick={() => save(true)}>
+                  保存并配置新世界
+                </button>
+              </div>
+            </details>
+          ) : null}
+          {results ? (
+            <section>
+              {results.single ? (
+                <h3>独立阅读 · {results.kind === 'characters' ? '角色卡' : '世界书'}</h3>
+              ) : (
+                <>
+                  <div className="board-tools">
+                    {allowAdult && (
+                      <button
+                        type="button"
+                        className="ghost"
+                        disabled={locked}
+                        aria-pressed={!!board.adultOnly}
+                        onClick={() =>
+                          search(1, results.kind, results.query, { ...board, adultOnly: !board.adultOnly })
+                        }
+                      >
+                        成人专区 · 18+
+                      </button>
+                    )}
+                    <fieldset className="board-tabs" aria-label="Chub 原站排行">
+                      {(Object.keys(chubOrders) as ChubBoard['sort'][]).map((sort) => (
+                        <button
+                          key={sort}
+                          className="ghost"
+                          type="button"
+                          disabled={locked}
+                          aria-pressed={board.sort === sort}
+                          onClick={() => {
+                            if (board.sort === sort) setRecommend(false);
+                            else search(1, results.kind, results.query, { ...board, sort });
+                          }}
+                        >
+                          {chubOrders[sort]}
+                        </button>
+                      ))}
+                    </fieldset>
+                    <select
+                      aria-label="原站分类排行"
+                      disabled={locked}
+                      value={board.topic}
+                      onChange={(e) => search(1, results.kind, results.query, { ...board, topic: e.target.value })}
+                    >
+                      <option value="">全部分类</option>
+                      {Array.from(
+                        new Set([...Object.keys(topics), board.topic, ...results.hits.flatMap((h) => h.tags ?? [])]),
+                      )
+                        .filter((t) => t && t.length <= 80 && !/[,，]/.test(t))
+                        .map((t) => (
+                          <option value={t} key={t}>
+                            {Object.hasOwn(topics, t) ? topics[t] : t}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                  <h3>
+                    {results.query || '全部公开素材'} · 第 {results.page} 页
+                  </h3>
+                  <small className="hint">
+                    Chub AI 原站排序 · 分类在原站筛选，标签筛选只影响当前页。{ranked ? '当前按个人偏好重排。' : ''}
+                  </small>
+                  {tab === 'characters' && (
+                    <div className="recommend-bar">
+                      <button
+                        type="button"
+                        className="ghost"
+                        aria-pressed={recommend}
+                        onClick={() => setRecommend(!recommend)}
+                      >
+                        {recommend ? '恢复原站顺序' : '按我的偏好排序'}
+                      </button>
+                      {ranked && (
+                        <small>
+                          {ranked.some((r) => r.score)
+                            ? '按收藏作者、收藏标签和角色库标签重排本页。'
+                            : '暂无匹配，保留原顺序。收藏喜欢的角色后再试。'}
+                        </small>
+                      )}
+                    </div>
+                  )}
+                  <details className="tag-filter">
+                    <summary>
+                      标签筛选
+                      {wanted.length || blocked.length ? ` · 包含 ${wanted.length} / 排除 ${blocked.length}` : ''}
+                    </summary>
+                    <p className="hint">
+                      按原始标签精确匹配，多个标签用逗号分隔。包含任一即可，排除优先。筛选在本次浏览中跨页保留。
+                    </p>
+                    <input
+                      type="text"
+                      aria-label="包含标签"
+                      placeholder="包含任一标签"
+                      value={include}
+                      maxLength={500}
+                      onChange={(e) => setInclude(e.target.value)}
+                    />
+                    <input
+                      type="text"
+                      aria-label="排除标签"
+                      placeholder="排除这些标签"
+                      value={exclude}
+                      maxLength={500}
+                      onChange={(e) => setExclude(e.target.value)}
+                    />
+                    {[...new Set(results.hits.flatMap((h) => h.tags ?? []))]
+                      .filter((tag) => !/[,，、]/.test(tag))
+                      .slice(0, 30)
+                      .map((tag) => {
+                        const key = tag.toLowerCase();
+                        const state = blocked.includes(key) ? '排除' : wanted.includes(key) ? '包含' : '';
+                        return (
+                          <button
+                            key={tag}
+                            type="button"
+                            className="ghost"
+                            data-state={state}
+                            onClick={() => {
+                              const inc = wanted.filter((x) => x !== key),
+                                exc = blocked.filter((x) => x !== key);
+                              if (!state) inc.push(key);
+                              if (state === '包含') exc.push(key);
+                              setInclude(inc.join(', '));
+                              setExclude(exc.join(', '));
+                            }}
+                          >
+                            {state && `${state} · `}
+                            <Translated text={tag} />
+                          </button>
+                        );
+                      })}
+                    <p className="hint">点按标签依次切换包含、排除、取消。</p>
+                  </details>
+                  {(wanted.length > 0 || blocked.length > 0 || onlyStars) && (
+                    <button
+                      className="ghost"
+                      type="button"
+                      onClick={() => {
+                        setInclude('');
+                        setExclude('');
+                        setOnlyStars(false);
+                      }}
+                    >
+                      清除筛选 · 显示 {shown.length} / {results.hits.length}
                     </button>
                   )}
-                  <fieldset className="board-tabs" aria-label="Chub 原站排行">
-                    {(Object.keys(chubOrders) as ChubBoard['sort'][]).map((sort) => (
-                      <button
-                        key={sort}
-                        className="ghost"
-                        type="button"
-                        disabled={locked}
-                        aria-pressed={board.sort === sort}
-                        onClick={() => {
-                          if (board.sort === sort) setRecommend(false);
-                          else search(1, results.kind, results.query, { ...board, sort });
-                        }}
-                      >
-                        {chubOrders[sort]}
-                      </button>
-                    ))}
-                  </fieldset>
-                  <select
-                    aria-label="原站分类排行"
-                    disabled={locked}
-                    value={board.topic}
-                    onChange={(e) => search(1, results.kind, results.query, { ...board, topic: e.target.value })}
-                  >
-                    <option value="">全部分类</option>
-                    {Array.from(
-                      new Set([...Object.keys(topics), board.topic, ...results.hits.flatMap((h) => h.tags ?? [])]),
-                    )
-                      .filter((t) => t && t.length <= 80 && !/[,，]/.test(t))
-                      .map((t) => (
-                        <option value={t} key={t}>
-                          {Object.hasOwn(topics, t) ? topics[t] : t}
-                        </option>
-                      ))}
-                  </select>
-                </div>
-                <h3>
-                  {results.query || '全部公开素材'} · 第 {results.page} 页
-                </h3>
-                <small className="hint">
-                  Chub AI 原站排序 · 分类在原站筛选，标签筛选只影响当前页。{ranked ? '当前按个人偏好重排。' : ''}
-                </small>
-                {tab === 'characters' && (
-                  <div className="recommend-bar">
+                  {!results.hits.length ? <p>本页没有匹配的公开素材。</p> : null}
+                  <div className="shelf-actions">
                     <button
                       type="button"
                       className="ghost"
-                      aria-pressed={recommend}
-                      onClick={() => setRecommend(!recommend)}
+                      aria-pressed={onlyStars}
+                      onClick={() => setOnlyStars(!onlyStars)}
                     >
-                      {recommend ? '恢复原站顺序' : '按我的偏好排序'}
+                      {onlyStars ? '显示本页全部' : '仅看本页收藏'} · {shown.length}
                     </button>
-                    {ranked && (
-                      <small>
-                        {ranked.some((r) => r.score)
-                          ? '按收藏作者、收藏标签和角色库标签重排本页。'
-                          : '暂无匹配，保留原顺序。收藏喜欢的角色后再试。'}
-                      </small>
-                    )}
+                    <button type="button" className="ghost" onClick={() => setCompact(!compact)}>
+                      {compact ? '卡片视图' : '列表视图'}
+                    </button>
                   </div>
-                )}
-                <details className="tag-filter">
-                  <summary>
-                    标签筛选{wanted.length || blocked.length ? ` · 包含 ${wanted.length} / 排除 ${blocked.length}` : ''}
-                  </summary>
-                  <p className="hint">
-                    按原始标签精确匹配，多个标签用逗号分隔。包含任一即可，排除优先。筛选在本次浏览中跨页保留。
-                  </p>
-                  <input
-                    type="text"
-                    aria-label="包含标签"
-                    placeholder="包含任一标签"
-                    value={include}
-                    maxLength={500}
-                    onChange={(e) => setInclude(e.target.value)}
-                  />
-                  <input
-                    type="text"
-                    aria-label="排除标签"
-                    placeholder="排除这些标签"
-                    value={exclude}
-                    maxLength={500}
-                    onChange={(e) => setExclude(e.target.value)}
-                  />
-                  {[...new Set(results.hits.flatMap((h) => h.tags ?? []))]
-                    .filter((tag) => !/[,，、]/.test(tag))
-                    .slice(0, 30)
-                    .map((tag) => {
-                      const key = tag.toLowerCase();
-                      const state = blocked.includes(key) ? '排除' : wanted.includes(key) ? '包含' : '';
-                      return (
-                        <button
-                          key={tag}
-                          type="button"
-                          className="ghost"
-                          data-state={state}
-                          onClick={() => {
-                            const inc = wanted.filter((x) => x !== key),
-                              exc = blocked.filter((x) => x !== key);
-                            if (!state) inc.push(key);
-                            if (state === '包含') exc.push(key);
-                            setInclude(inc.join(', '));
-                            setExclude(exc.join(', '));
-                          }}
-                        >
-                          {state && `${state} · `}
-                          <Translated text={tag} />
+                  {results.hits.length > 0 && !shown.length && (
+                    <p className="hint">本页没有符合筛选的素材，可清除筛选或翻页。</p>
+                  )}
+                </>
+              )}
+              <div
+                className={results.single ? 'gallery standalone-card' : compact ? 'gallery compact-gallery' : 'gallery'}
+              >
+                {shown.map((h, i) => {
+                  const link = pageCard(original(h), h.name, h.cover);
+                  const bookmarked = shelf.some((d) => d.url === link?.url);
+                  const selected = items.some((i) => i.key === `${h.kind}:${h.id}`);
+                  return (
+                    <div className="catalog-result" key={h.kind + h.id}>
+                      {h.adult && <small className="rank-mark">成人内容 · 18+</small>}
+                      {!results.single && board.sort !== 'default' && !ranked && (
+                        <small className="rank-mark">
+                          #{h.position} · {chubOrders[board.sort]}
+                        </small>
+                      )}
+                      <button type="button" className="hit-head" onClick={() => inspect(i)}>
+                        {link?.cover ? (
+                          <img
+                            key={link.cover}
+                            className="catalog-cover"
+                            alt=""
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            src={link.cover}
+                            onError={(e) => {
+                              e.currentTarget.hidden = true;
+                            }}
+                          />
+                        ) : null}
+                        <strong>
+                          <Translated text={h.name} />
+                        </strong>
+                      </button>
+                      {(h.favorites !== undefined || h.messages !== undefined) && (
+                        <small className="hint">
+                          {[
+                            h.favorites !== undefined ? `${h.favorites.toLocaleString('zh-CN')} 收藏` : '',
+                            h.messages !== undefined ? `${h.messages.toLocaleString('zh-CN')} 条消息` : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </small>
+                      )}
+                      {ranked?.[i]?.reason && <small className="why-match">匹配 · {ranked[i]?.reason}</small>}
+                      {h.tags?.length ? (
+                        <small>
+                          {h.tags.slice(0, 3).map((tag, i) => (
+                            <span key={tag}>
+                              {i > 0 ? ' · ' : ''}
+                              <Translated text={tag} />
+                            </span>
+                          ))}
+                        </small>
+                      ) : null}
+                      <button
+                        className="ghost preview-hit"
+                        type="button"
+                        aria-label={`预览 ${h.name}`}
+                        onClick={() => inspect(i)}
+                      >
+                        <Translated text={h.summary || '查看详情'} />
+                      </button>
+                      <div className="catalog-actions">
+                        <a href={original(h)} target="_blank" rel="noreferrer">
+                          {h.path.split('/').at(-2)} · 原站 ↗
+                        </a>
+                        {link ? (
+                          <button
+                            type="button"
+                            className="ghost"
+                            disabled={locked || bookmarked}
+                            onClick={() => bookmark(link, h)}
+                          >
+                            {bookmarked ? '已收藏' : '收藏网页'}
+                          </button>
+                        ) : null}
+                        <button type="button" disabled={locked || selected} onClick={() => fetchPick(h.kind, h.id)}>
+                          {selected ? '已选择' : '加入清单'}
                         </button>
-                      );
-                    })}
-                  <p className="hint">点按标签依次切换包含、排除、取消。</p>
-                </details>
-                {(wanted.length > 0 || blocked.length > 0 || onlyStars) && (
-                  <button
-                    className="ghost"
-                    type="button"
-                    onClick={() => {
-                      setInclude('');
-                      setExclude('');
-                      setOnlyStars(false);
-                    }}
-                  >
-                    清除筛选 · 显示 {shown.length} / {results.hits.length}
-                  </button>
-                )}
-                {!results.hits.length ? <p>本页没有匹配的公开素材。</p> : null}
-                <div className="shelf-actions">
-                  <button
-                    type="button"
-                    className="ghost"
-                    aria-pressed={onlyStars}
-                    onClick={() => setOnlyStars(!onlyStars)}
-                  >
-                    {onlyStars ? '显示本页全部' : '仅看本页收藏'} · {shown.length}
-                  </button>
-                  <button type="button" className="ghost" onClick={() => setCompact(!compact)}>
-                    {compact ? '卡片视图' : '列表视图'}
-                  </button>
-                </div>
-                {results.hits.length > 0 && !shown.length && (
-                  <p className="hint">本页没有符合筛选的素材，可清除筛选或翻页。</p>
-                )}
-              </>
-            )}
-            <div
-              className={results.single ? 'gallery standalone-card' : compact ? 'gallery compact-gallery' : 'gallery'}
-            >
-              {shown.map((h, i) => {
-                const link = pageCard(original(h), h.name, h.cover);
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="catalog-actions">
+                <button
+                  type="button"
+                  className="ghost"
+                  disabled={locked || results.page === 1}
+                  hidden={results.single}
+                  onClick={() => search(results.page - 1, results.kind, results.query)}
+                >
+                  上一页
+                </button>
+                <button
+                  type="button"
+                  className="ghost"
+                  disabled={locked || !results.more}
+                  hidden={results.single}
+                  onClick={() => search(results.page + 1, results.kind, results.query)}
+                >
+                  下一页
+                </button>
+              </div>
+            </section>
+          ) : null}
+          <dialog
+            ref={reader}
+            className="web-reader"
+            aria-label="素材预览"
+            onClose={() => {
+              setIndex(null);
+              setReaderOrder(null);
+            }}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (index === null) return;
+              if (e.key === 'ArrowLeft') inspect(index - 1);
+              if (e.key === 'ArrowRight') inspect(index + 1);
+            }}
+            onTouchStart={(e) => {
+              const p = e.touches[0];
+              touch.current = p && e.touches.length === 1 ? { x: p.clientX, y: p.clientY } : null;
+            }}
+            onTouchEnd={(e) => {
+              const p = e.changedTouches[0],
+                start = touch.current;
+              touch.current = null;
+              if (!p || !start || index === null) return;
+              const dx = p.clientX - start.x;
+              if (Math.abs(dx) > 55 && Math.abs(dx) > 2 * Math.abs(p.clientY - start.y))
+                inspect(index + (dx < 0 ? 1 : -1));
+            }}
+          >
+            {active &&
+              index !== null &&
+              (() => {
+                const link = pageCard(original(active), active.name, active.cover);
                 const bookmarked = shelf.some((d) => d.url === link?.url);
-                const selected = items.some((i) => i.key === `${h.kind}:${h.id}`);
+                const selected = items.some((x) => x.key === `${active.kind}:${active.id}`);
                 return (
-                  <div className="catalog-result" key={h.kind + h.id}>
-                    {h.adult && <small className="rank-mark">成人内容 · 18+</small>}
-                    {!results.single && board.sort !== 'default' && !ranked && (
-                      <small className="rank-mark">
-                        #{h.position} · {chubOrders[board.sort]}
-                      </small>
-                    )}
-                    <button type="button" className="hit-head" onClick={() => inspect(i)}>
-                      {link?.cover ? (
+                  <>
+                    <header>
+                      <button className="ghost" type="button" onClick={() => reader.current?.close()}>
+                        返回列表
+                      </button>
+                      <button
+                        className="ghost"
+                        type="button"
+                        aria-label="上一个素材"
+                        disabled={!index}
+                        onClick={() => inspect(index - 1)}
+                      >
+                        ‹
+                      </button>
+                      <span aria-live="polite">
+                        {index + 1} / {order.length}
+                      </span>
+                      <button
+                        className="ghost"
+                        type="button"
+                        aria-label="下一个素材"
+                        disabled={index === order.length - 1}
+                        onClick={() => inspect(index + 1)}
+                      >
+                        ›
+                      </button>
+                    </header>
+                    <article>
+                      {link?.cover && (
                         <img
                           key={link.cover}
-                          className="catalog-cover"
                           alt=""
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
                           src={link.cover}
+                          referrerPolicy="no-referrer"
                           onError={(e) => {
                             e.currentTarget.hidden = true;
                           }}
                         />
-                      ) : null}
-                      <strong>
-                        <Translated text={h.name} />
-                      </strong>
-                    </button>
-                    {(h.favorites !== undefined || h.messages !== undefined) && (
-                      <small className="hint">
-                        {[
-                          h.favorites !== undefined ? `${h.favorites.toLocaleString('zh-CN')} 收藏` : '',
-                          h.messages !== undefined ? `${h.messages.toLocaleString('zh-CN')} 条消息` : '',
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </small>
-                    )}
-                    {ranked?.[i]?.reason && <small className="why-match">匹配 · {ranked[i]?.reason}</small>}
-                    {h.tags?.length ? (
+                      )}
                       <small>
-                        {h.tags.slice(0, 3).map((tag, i) => (
-                          <span key={tag}>
-                            {i > 0 ? ' · ' : ''}
-                            <Translated text={tag} />
-                          </span>
-                        ))}
+                        {active.adult ? '18+ · ' : ''}
+                        {active.kind === 'characters' ? '角色卡' : '世界书'} · {active.path.split('/').at(-2)}
                       </small>
-                    ) : null}
-                    <button
-                      className="ghost preview-hit"
-                      type="button"
-                      aria-label={`预览 ${h.name}`}
-                      onClick={() => inspect(i)}
-                    >
-                      <Translated text={h.summary || '查看详情'} />
-                    </button>
-                    <div className="catalog-actions">
-                      <a href={original(h)} target="_blank" rel="noreferrer">
-                        {h.path.split('/').at(-2)} · 原站 ↗
+                      <h2>
+                        <Translated text={active.name} />
+                      </h2>
+                      <ReaderTranslation />
+                      {active.tags?.map((tag) => (
+                        <button
+                          type="button"
+                          key={tag}
+                          disabled={locked}
+                          className="ghost"
+                          onClick={() => {
+                            reader.current?.close();
+                            search(1, active.kind, tag);
+                          }}
+                        >
+                          <Translated text={tag} />
+                        </button>
+                      ))}
+                      <p>
+                        <Translated text={active.summary || '原站未提供简介'} />
+                      </p>
+                      {!results?.single && (
+                        <button
+                          type="button"
+                          disabled={locked}
+                          className="ghost"
+                          onClick={() => {
+                            reader.current?.close();
+                            const next = emptyTab(nextId.current++);
+                            next.view.result = {
+                              single: true,
+                              board,
+                              kind: active.kind,
+                              page: 1,
+                              hits: [active],
+                              more: false,
+                              query: active.name,
+                            };
+                            changeTab(next, 'new');
+                          }}
+                        >
+                          在新标签页阅读
+                        </button>
+                      )}
+                      <a href={original(active)} target="_blank" rel="noreferrer">
+                        原站详情 ↗
                       </a>
-                      {link ? (
+                    </article>
+                    <footer>
+                      {(busy || status || error) && <small role="status">{busy || error || status}</small>}
+                      {link && (
                         <button
                           type="button"
                           className="ghost"
                           disabled={locked || bookmarked}
-                          onClick={() => bookmark(link, h)}
+                          onClick={() => bookmark(link, active)}
                         >
                           {bookmarked ? '已收藏' : '收藏网页'}
                         </button>
-                      ) : null}
-                      <button type="button" disabled={locked || selected} onClick={() => fetchPick(h.kind, h.id)}>
-                        {selected ? '已选择' : '加入清单'}
+                      )}
+                      <button
+                        type="button"
+                        disabled={locked}
+                        onClick={() => {
+                          if (selected) {
+                            reader.current?.close();
+                            requestAnimationFrame(showChosen);
+                          } else fetchPick(active.kind, active.id);
+                        }}
+                      >
+                        {selected ? '查看清单' : '加入清单'}
                       </button>
-                    </div>
-                  </div>
+                    </footer>
+                  </>
                 );
-              })}
-            </div>
-            <div className="catalog-actions">
-              <button
-                type="button"
-                className="ghost"
-                disabled={locked || results.page === 1}
-                hidden={results.single}
-                onClick={() => search(results.page - 1, results.kind, results.query)}
-              >
-                上一页
-              </button>
-              <button
-                type="button"
-                className="ghost"
-                disabled={locked || !results.more}
-                hidden={results.single}
-                onClick={() => search(results.page + 1, results.kind, results.query)}
-              >
-                下一页
-              </button>
-            </div>
-          </section>
-        ) : null}
-        <dialog
-          ref={reader}
-          className="web-reader"
-          aria-label="素材预览"
-          onClose={() => {
-            setIndex(null);
-            setReaderOrder(null);
-          }}
-          onKeyDown={(e) => {
-            e.stopPropagation();
-            if (index === null) return;
-            if (e.key === 'ArrowLeft') inspect(index - 1);
-            if (e.key === 'ArrowRight') inspect(index + 1);
-          }}
-          onTouchStart={(e) => {
-            const p = e.touches[0];
-            touch.current = p && e.touches.length === 1 ? { x: p.clientX, y: p.clientY } : null;
-          }}
-          onTouchEnd={(e) => {
-            const p = e.changedTouches[0],
-              start = touch.current;
-            touch.current = null;
-            if (!p || !start || index === null) return;
-            const dx = p.clientX - start.x;
-            if (Math.abs(dx) > 55 && Math.abs(dx) > 2 * Math.abs(p.clientY - start.y))
-              inspect(index + (dx < 0 ? 1 : -1));
-          }}
-        >
-          {active &&
-            index !== null &&
-            (() => {
-              const link = pageCard(original(active), active.name, active.cover);
-              const bookmarked = shelf.some((d) => d.url === link?.url);
-              const selected = items.some((x) => x.key === `${active.kind}:${active.id}`);
-              return (
-                <>
-                  <header>
-                    <button className="ghost" type="button" onClick={() => reader.current?.close()}>
-                      返回列表
-                    </button>
-                    <button
-                      className="ghost"
-                      type="button"
-                      aria-label="上一个素材"
-                      disabled={!index}
-                      onClick={() => inspect(index - 1)}
-                    >
-                      ‹
-                    </button>
-                    <span aria-live="polite">
-                      {index + 1} / {order.length}
-                    </span>
-                    <button
-                      className="ghost"
-                      type="button"
-                      aria-label="下一个素材"
-                      disabled={index === order.length - 1}
-                      onClick={() => inspect(index + 1)}
-                    >
-                      ›
-                    </button>
-                  </header>
-                  <article>
-                    {link?.cover && (
-                      <img
-                        key={link.cover}
-                        alt=""
-                        src={link.cover}
-                        referrerPolicy="no-referrer"
-                        onError={(e) => {
-                          e.currentTarget.hidden = true;
-                        }}
-                      />
-                    )}
-                    <small>
-                      {active.adult ? '18+ · ' : ''}
-                      {active.kind === 'characters' ? '角色卡' : '世界书'} · {active.path.split('/').at(-2)}
-                    </small>
-                    <h2>
-                      <Translated text={active.name} />
-                    </h2>
-                    <ReaderTranslation />
-                    {active.tags?.map((tag) => (
-                      <button
-                        type="button"
-                        key={tag}
-                        disabled={locked}
-                        className="ghost"
-                        onClick={() => {
-                          reader.current?.close();
-                          search(1, active.kind, tag);
-                        }}
-                      >
-                        <Translated text={tag} />
-                      </button>
-                    ))}
-                    <p>
-                      <Translated text={active.summary || '原站未提供简介'} />
-                    </p>
-                    {!results?.single && (
-                      <button
-                        type="button"
-                        disabled={locked}
-                        className="ghost"
-                        onClick={() => {
-                          reader.current?.close();
-                          const next = emptyTab(nextId.current++);
-                          next.view.result = {
-                            single: true,
-                            board,
-                            kind: active.kind,
-                            page: 1,
-                            hits: [active],
-                            more: false,
-                            query: active.name,
-                          };
-                          changeTab(next, 'new');
-                        }}
-                      >
-                        在新标签页阅读
-                      </button>
-                    )}
-                    <a href={original(active)} target="_blank" rel="noreferrer">
-                      原站详情 ↗
-                    </a>
-                  </article>
-                  <footer>
-                    {(busy || status || error) && <small role="status">{busy || error || status}</small>}
-                    {link && (
-                      <button
-                        type="button"
-                        className="ghost"
-                        disabled={locked || bookmarked}
-                        onClick={() => bookmark(link, active)}
-                      >
-                        {bookmarked ? '已收藏' : '收藏网页'}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={locked}
-                      onClick={() => {
-                        if (selected) {
-                          reader.current?.close();
-                          requestAnimationFrame(showChosen);
-                        } else fetchPick(active.kind, active.id);
-                      }}
-                    >
-                      {selected ? '查看清单' : '加入清单'}
-                    </button>
-                  </footer>
-                </>
-              );
-            })()}
-        </dialog>
-      </TranslatorPanel>
+              })()}
+          </dialog>
+        </TranslatorPanel>
+      </div>
     </div>
   );
 }

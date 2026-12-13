@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { adultArchive } from '../lib/adult-content';
 import type { ChubOrder } from '../lib/discovery';
 import { type PageCard, readPage, type Site, sites } from '../lib/page-archive';
@@ -7,7 +7,7 @@ import { Translated } from './TranslatorPanel';
 
 interface Props {
   allowAdult: boolean;
-  onSite: (value: Site) => void;
+  site: Site;
   saved: PageCard[];
   store: (cards: PageCard[]) => void;
   unsaved: (present: boolean) => void;
@@ -15,24 +15,10 @@ interface Props {
   load: (card: PageCard) => void;
   browse: (kind: PageCard['kind'], sort?: ChubOrder, adultOnly?: boolean) => void;
 }
-export function PageShelf({ allowAdult, onSite, saved, store, unsaved, locked, load, browse }: Props) {
-  const [site, setSite] = useState<Site>('Chub AI');
+export function PageShelf({ allowAdult, site, saved, store, unsaved, locked, load, browse }: Props) {
   const [topic, setTopic] = useState('');
   const [rank, setRank] = useState(false);
-  const [home, setHome] = useState(false);
-  const frameUrl = home ? 'https://character-tavern.com/' : sites['Character Tavern'];
-  const [wide, setWide] = useState(false);
-  const [revision, setRevision] = useState(0);
   const [savedOnly, setSavedOnly] = useState(false);
-  const [frame, setFrame] = useState(false);
-  const siteView = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const view = siteView.current;
-    if (!frame || !view) return;
-    if (wide) view.showModal();
-    else view.show();
-    return () => view.close();
-  }, [frame, wide]);
   const [draft, setDraft] = useState<PageCard[]>([]);
   const [marked, setMarked] = useState<string[]>([]);
   const [query, setQuery] = useState('');
@@ -66,8 +52,6 @@ export function PageShelf({ allowAdult, onSite, saved, store, unsaved, locked, l
     setQuery('');
     setFilter('all');
     setInput('');
-    setFrame(false);
-    setWide(false);
     setMessage(next.length ? '勾选后存入网页档案。' : '这些链接已收藏。');
   };
   const toggle = (url: string) => setMarked(marked.includes(url) ? marked.filter((u) => u !== url) : [...marked, url]);
@@ -105,25 +89,6 @@ export function PageShelf({ allowAdult, onSite, saved, store, unsaved, locked, l
   const hasScores = rows.some((r) => r.score > 0);
   return (
     <div className="web-shelf">
-      <fieldset className="sources" aria-label="酒馆网站" disabled={locked}>
-        {Object.keys(sites).map((s) => (
-          <button
-            key={s}
-            className="ghost"
-            type="button"
-            aria-pressed={s === site}
-            onClick={() => {
-              onSite(s as Site);
-              setSite(s as Site);
-              setFrame(false);
-              setWide(false);
-              setMessage('');
-            }}
-          >
-            {s}
-          </button>
-        ))}
-      </fieldset>
       <div className="shelf-actions">
         {site === 'Chub AI' ? (
           <>
@@ -163,31 +128,6 @@ export function PageShelf({ allowAdult, onSite, saved, store, unsaved, locked, l
             )}
           </>
         ) : null}
-        {site === 'Character Tavern' ? (
-          <button
-            type="button"
-            onClick={() => {
-              setHome(false);
-              setFrame(!frame);
-              setWide(!frame);
-            }}
-          >
-            {frame ? '收起原站' : '内嵌浏览'}
-          </button>
-        ) : null}
-        {site === 'Character Tavern' && (
-          <button
-            type="button"
-            className="ghost"
-            onClick={() => {
-              setHome(true);
-              setFrame(true);
-              setWide(true);
-            }}
-          >
-            原站热门榜
-          </button>
-        )}
         <a href={sites[site]} target="_blank" rel="noreferrer">
           原站新窗口 ↗
         </a>
@@ -197,46 +137,6 @@ export function PageShelf({ allowAdult, onSite, saved, store, unsaved, locked, l
           </a>
         ) : null}
       </div>
-      {frame ? (
-        <dialog
-          ref={siteView}
-          aria-label="Character Tavern 浏览器"
-          className={wide ? 'site-view expanded' : 'site-view'}
-          onKeyDown={(event) => {
-            if (wide) event.stopPropagation();
-          }}
-          onCancel={(event) => {
-            event.preventDefault();
-            setWide(false);
-          }}
-        >
-          <div className="shelf-actions">
-            <button className="ghost" type="button" onClick={() => setWide(!wide)}>
-              {wide ? '退出大屏' : '大屏浏览'}
-            </button>
-            <button className="ghost" type="button" onClick={() => setRevision((v) => v + 1)}>
-              重新加载
-            </button>
-            <button type="button" className="ghost" onClick={() => setHome(!home)}>
-              {home ? '分类目录' : '原站热门榜'}
-            </button>
-            <a href={frameUrl} target="_blank" rel="noreferrer">
-              无法显示？打开原站 ↗
-            </a>
-          </div>
-          <iframe
-            key={revision}
-            title="Character Tavern 原站"
-            src={frameUrl}
-            referrerPolicy="no-referrer"
-            sandbox="allow-forms allow-scripts allow-same-origin allow-downloads allow-popups"
-          />
-          <p className="hint">
-            {home ? '原站可切换 Trending（趋势）、Newest（最新）和 All-Time Top（历史热门）。' : '内嵌网页由原站控制。'}
-            要整页翻译，请在新窗口打开，并点击梦演阅读扩展的「整页译为中文」。
-          </p>
-        </dialog>
-      ) : null}
       <div className="archive-input">
         <input
           type="text"

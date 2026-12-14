@@ -3,7 +3,9 @@ import {
   collectCompletionWithTools,
   createOpenAICompatibleProvider,
   dialogueRhythm,
+  expandCardNames,
   matchWorldBookEntries,
+  performanceNotes,
   REPLY_LENGTH_RULES,
   type WorldBook,
 } from '@dramatis/core';
@@ -36,7 +38,8 @@ export function Trial({
   const [error, setError] = useState('');
   const task = useRef<AbortController | null>(null);
   useEffect(() => () => task.current?.abort(), []);
-  const greet = opening.replaceAll(/\{\{char\}\}/gi, () => card.name).replaceAll(/\{\{user\}\}/gi, '玩家');
+  const render = (text: string) => expandCardNames(text, card.name, '玩家');
+  const greet = render(opening);
   async function send() {
     const profile = config.active;
     if (!draft.trim() || !db || !profile || !canTranslate(config) || locked || task.current) return;
@@ -48,7 +51,9 @@ export function Trial({
       const next: Line[] = [...lines, { role: 'user', content: draft.trim() }];
       const history: Line[] = greet ? [{ role: 'assistant', content: greet }, ...next] : next;
       const scanLines = history.map((m) => m.content);
-      const lore = books.flatMap((b) => matchWorldBookEntries(b, { scanLines }).map((x) => x.entry.content)).join('\n');
+      const lore = books
+        .flatMap((b) => matchWorldBookEntries(b, { scanLines }).map((x) => render(x.entry.content)))
+        .join('\n');
       const result = await collectCompletionWithTools(
         createOpenAICompatibleProvider({
           baseUrl: profile.baseUrl,
@@ -75,8 +80,9 @@ export function Trial({
             role: 'user',
             content: JSON.stringify({
               角色: card.name,
-              设定: card.description,
-              性格: card.personality,
+              设定: render(card.description),
+              性格: render(card.personality),
+              演绎参考: performanceNotes(card, card.name, '玩家', false).map((note) => note.content),
               世界书: lore.slice(0, 6000),
             }),
           },
@@ -133,7 +139,7 @@ export function Trial({
           {!lines.length && (
             <fieldset disabled={busy}>
               <legend>选择开场</legend>
-              {['', ...(card.previewGreetings ?? [])].map((text) => (
+              {['', ...(card.previewGreetings ?? []).filter(Boolean)].map((text) => (
                 <label key={text}>
                   <input type="radio" checked={text === opening} onChange={() => setOpening(text)} />
                   <Translated text={text || '自由开场'} />

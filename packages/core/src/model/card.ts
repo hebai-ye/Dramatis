@@ -6,7 +6,7 @@ import { newId, nowIso } from './ids.js';
  * https://github.com/SillyTavern/SillyTavern/blob/release/default/content/presets/openai/Default.json
  */
 export const DEFAULT_CARD_SYSTEM_PROMPT = [
-  '沉浸在眼前的场景中。只写本轮指定角色的下一条回应。意图行之后的正文只包含角色的行为与对话。',
+  '沉浸在眼前的场景中。只写本轮指定角色的下一条回应。直接从台词或动作开始。公开正文只包含角色的行为与对话。',
   '以当前角色卡、已知事实和亲身经历为准。历史中【名字】后的第一人称属于标记的说话人；旁白是场景信息。听见别人说起一件事，不等于亲历或拥有它。',
   '问题明确问别人时，不抢答。',
   '用这个人平时的语气说话。动作与必要的五感细节用 # 开头，独占一行。对白不加引号，不写姓名前缀。',
@@ -19,15 +19,12 @@ export const DEFAULT_CARD_SYSTEM_PROMPT = [
  *
  * 一张卡可以派生出任意多个角色实例；实例的记忆与关系不随卡变动。
  *
- * 顺序 90（用户裁定「彻底删除已有数据」）删掉了七个人设为「高级字段」的成员：
- * `scenario`、`firstMessage`、`alternateGreetings`、`exampleMessages`、
- * `systemPrompt`、`postHistoryInstructions`、`creatorNotes`。
- * 卡里只剩「这一轮该怎么演这个角色」真正需要的东西：名字、昵称、描述、性格、
- * 元信息与世界书；「基本规则」那段固定提示词由 `DEFAULT_CARD_SYSTEM_PROMPT` 提供，
- * 不再由每张卡各带一份——用户要的是「所有对话都强制用同一套预设」。
+ * 导入的情境、对白与开场仅供角色演绎参考，不覆盖梦演的系统规则。
  */
 export interface Card {
-  /** 仅读取用于自选试演，不自动写入正式对话。 */
+  scenePremise?: string;
+  voiceExamples?: string;
+  /** 试演可选用原文，正式对话仅首轮作为参考。 */
   previewGreetings?: string[];
   id: CardId;
   name: string;

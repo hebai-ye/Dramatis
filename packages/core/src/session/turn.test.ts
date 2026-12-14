@@ -196,3 +196,19 @@ it('实际 API 输出参数不超过上下文剩余空间', async () => {
   expect(used).toBeGreaterThan(0);
   expect(sent).toBe(6000 - used);
 });
+
+it('心声按台词与动作定位，公开历史不含心声，开头的独白不作前提', () => {
+  const { room, scene, instance } = fixtures();
+  const m = createCharacterMessage({
+    roomId: room.id,
+    sceneId: scene.id,
+    turnId: 'test',
+    speakerInstanceId: instance.id,
+    speakerName: instance.displayName,
+    content:
+      '心声：开场分析\n好啊。\n心声：只怕这次也会失约。\n# 把票折起来。\n# 放进口袋。\n心声：票根还留着呢。\n明天见。',
+  });
+  expect(m.content).toBe('好啊。\n# 把票折起来。\n# 放进口袋。\n明天见。');
+  expect(m.asides?.map((t) => m.content.slice(0, t.after).split('\n').pop())).toEqual(['好啊。', '# 放进口袋。']);
+  expect(m.asides?.map((t) => t.text)).toEqual(['只怕这次也会失约。', '票根还留着呢。']);
+});

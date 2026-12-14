@@ -125,7 +125,9 @@ export async function isolatedApp(browser: Browser, scenario: Scenario = 'stream
         ? '["我知道了","为什么呢","#走上前"]'
         : prompt.includes('本次写作要求：推进剧情')
           ? '新的回应'
-          : 'CSP_FAKE_COMPLETE',
+          : prompt.includes('还留着车票吗')
+            ? '还在。\n心声：没舍得丢的其实是票背那行字。\n# 摸了摸外套口袋。\n心声：还好，没洗坏。\n明天带给你。'
+            : 'CSP_FAKE_COMPLETE',
       traffic.scenario,
     );
     return route.fulfill({ status: 200, headers: { ...cors, 'content-type': reply.contentType }, body: reply.body });

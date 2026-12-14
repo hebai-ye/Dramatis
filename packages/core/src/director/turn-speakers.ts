@@ -53,6 +53,8 @@ function uniqueNamedCast(cast: readonly CharacterInstance[]): CharacterInstance[
   );
 }
 
+const exclusiveAddress = /^(?:我)?(?:只问|只想问|只想听|只让|只请)\s*/u;
+
 function escapeRegExp(value: string): string {
   return [...value].map((char) => ('\\^$.*+?()[]{}|'.includes(char) ? `\\${char}` : char)).join('');
 }
@@ -62,11 +64,17 @@ function escapeRegExp(value: string): string {
  * 曾因此把句首被问的 A 的动作写到句中 B 名下，所以这里故意不沿用宽松 mentions。
  */
 export function directAddressees(playerInput: string, eligibleCast: readonly CharacterInstance[]): InstanceId[] {
+  return parseAddress(playerInput, eligibleCast).ids;
+}
+
+function parseAddress(playerInput: string, eligibleCast: readonly CharacterInstance[]) {
   const unique = uniqueNamedCast(eligibleCast).sort(
     (a, b) => b.displayName.trim().length - a.displayName.trim().length,
   );
   const hits: Array<{ id: InstanceId; index: number }> = [];
-  const leading = playerInput.trimStart();
+  const trimmed = playerInput.trimStart();
+  const exclusive = exclusiveAddress.test(trimmed);
+  const leading = exclusive ? trimmed.replace(exclusiveAddress, '').replace(/^@/u, '') : trimmed;
   const leadingOffset = playerInput.length - leading.length;
   let offset = 0;
   while (offset < leading.length) {
@@ -78,7 +86,9 @@ export function directAddressees(playerInput: string, eligibleCast: readonly Cha
     hits.push({ id: member.id, index: leadingOffset + offset });
     if (next !== '、') break;
     offset = end + 1;
+    while (offset < leading.length && /\s/u.test(leading[offset] ?? '')) offset++;
   }
+  if (hits.length && exclusive) return { ids: [...new Set(hits.map((hit) => hit.id))], exclusive };
   for (const member of unique) {
     const name = member.displayName.trim();
     const pattern = new RegExp(`@${escapeRegExp(name)}(?=$|[\\s，,。.!！?？、:：;；])`, 'gu');
@@ -88,13 +98,14 @@ export function directAddressees(playerInput: string, eligibleCast: readonly Cha
   }
   hits.sort((a, b) => a.index - b.index);
   const seen = new Set<InstanceId>();
-  return hits
+  const ids = hits
     .filter((hit) => {
       if (seen.has(hit.id)) return false;
       seen.add(hit.id);
       return true;
     })
     .map((hit) => hit.id);
+  return { ids, exclusive: false };
 }
 
 /** 导演决定参与者，规则只在导演不可用时保底；上限永远不是需要凑满的配额。 */
@@ -113,7 +124,7 @@ export function selectTurnSpeakers(input: {
   if (eligible.length === 0) {
     return { kind: 'no-eligible-speaker', speakers: [], rejectedPlanEntries: 0 };
   }
-  const addressed = directAddressees(input.playerInput, eligible);
+  const { ids: addressed, exclusive } = parseAddress(input.playerInput, eligible);
   if (addressed.length > input.maxSpeakers) {
     return { kind: 'too-many-addressed', speakers: [], addressed, rejectedPlanEntries: 0 };
   }
@@ -159,6 +170,10 @@ export function selectTurnSpeakers(input: {
         ],
       };
     }
+  }
+  // 明确限定回答者时，导演的插话建议不能覆盖玩家的选择。
+  if (exclusive) {
+    return { kind: 'ready', speakers, rejectedPlanEntries };
   }
   const remaining = [...planned.values()]
     .filter((item) => !addressed.includes(item.instance.id))

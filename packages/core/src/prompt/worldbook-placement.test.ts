@@ -278,3 +278,23 @@ describe('世界书落点：预算降级按 order 丢（顺序 60）', () => {
     expect(priorityOf('高优先')).toBeLessThan(scenePriority ?? 0);
   });
 });
+
+it('人物和玩家宏在不同世界书落点都绑定到本轮身份，不修改共享条目', () => {
+  const { card, instance, room, scene } = fixtures();
+  for (const position of ['before_char', 'after_char', 'at_depth'] as const) {
+    const item = match(position);
+    item.entry.content = '{{char}}给{{user}}留了一张票。';
+    const p = assemblePrompt({
+      card,
+      instance,
+      room,
+      scene,
+      history: [],
+      playerInput: '票呢',
+      worldBookMatches: [item],
+      budget: { maxTokens: 8000, reserveForReply: 1000 },
+    });
+    expect(JSON.stringify(p.messages)).toContain(`${instance.displayName}给${room.playerName}留了一张票。`);
+    expect(item.entry.content).toContain('{{char}}');
+  }
+});

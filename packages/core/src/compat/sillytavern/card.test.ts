@@ -71,6 +71,8 @@ describe('parseCharacterCard', () => {
       },
     });
 
+    expect(card.scenePremise).toBe('雨夜的酒馆');
+    expect(card.voiceExamples).toBe('{{char}}: 坐吧。');
     expect(card.previewGreetings).toEqual(['欢迎光临。', '你来得正好。']);
     // 这七个键必须继续算「已知」，否则会被当成未识别字段扫进 extensions 复活
     expect(card.extensions).toEqual({});

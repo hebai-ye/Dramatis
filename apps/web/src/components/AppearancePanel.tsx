@@ -233,8 +233,8 @@ export function AppearancePanel({ api, disabled }: Props) {
             onChange={(event) => api.patch({ showIntent: event.target.checked })}
           />
           <span>
-            角色的心理活动默认展开
-            <span className="hint">默认是收起的：气泡上方只写「他这一轮想做什么（点开看）」，点一下才看得见内容。</span>
+            随对白展开角色心声
+            <span className="hint">心声穿插在台词和动作之间，仅供阅读。关闭后点按「心声」逐段查看。</span>
           </span>
         </label>
       </section>

@@ -329,3 +329,21 @@ describe('parseWorldBook：位置码（顺序 60）', () => {
     expect(warnings.some((warning) => warning.code === 'unsupported-position')).toBe(true);
   });
 });
+
+it('嵌入式 V2 世界书沿用启用状态、顺序、大小写与插入位置', () => {
+  const book = build([
+    {
+      keys: ['Dock'],
+      content: '码头',
+      name: '港区',
+      case_sensitive: true,
+      insertion_order: 12,
+      position: 'after_char',
+      enabled: true,
+    },
+    { keys: ['Dock'], constant: true, content: '已关闭', enabled: false },
+  ]);
+  expect(book.entries[0]).toMatchObject({ title: '港区', position: 'after_char', order: 12, caseSensitive: true });
+  expect(matchWorldBookEntries(book, { scanText: 'dock' })).toHaveLength(0);
+  expect(matchWorldBookEntries(book, { scanText: 'Dock' }).map((m) => m.entry.content)).toEqual(['码头']);
+});

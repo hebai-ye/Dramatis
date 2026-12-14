@@ -119,6 +119,11 @@ function material(kind: LibraryItemKind, value: unknown): NativeLibraryItem {
       nickname: text(data.nickname, 'nickname'),
       description: text(data.description, 'description'),
       personality: text(data.personality, 'personality'),
+      ...(data.scenePremise === undefined ? {} : { scenePremise: text(data.scenePremise, 'scenePremise') }),
+      ...(data.voiceExamples === undefined ? {} : { voiceExamples: text(data.voiceExamples, 'voiceExamples') }),
+      ...(data.previewGreetings === undefined
+        ? {}
+        : { previewGreetings: strings(data.previewGreetings, 'previewGreetings') }),
       creator: text(data.creator, 'creator'),
       characterVersion: text(data.characterVersion, 'characterVersion'),
       tags: strings(data.tags, 'tags'),

@@ -70,8 +70,9 @@ describe('Composer Enter submission', () => {
   it.each([
     { shiftKey: true, isComposing: false, coarse: false },
     { shiftKey: false, isComposing: true, coarse: false },
+    { shiftKey: false, isComposing: false, coarse: false, keyCode: 229 },
     { shiftKey: false, isComposing: false, coarse: true },
-  ])('preserves newline input for Shift, IME and coarse pointers: %o', ({ shiftKey, isComposing, coarse }) => {
+  ])('preserves newline input for Shift, IME and coarse pointers: %o', ({ shiftKey, isComposing, coarse, keyCode }) => {
     pointer.coarse = coarse;
     const onSend = vi.fn();
     const preventDefault = vi.fn();
@@ -89,7 +90,7 @@ describe('Composer Enter submission', () => {
     pressEnter(tree, {
       key: 'Enter',
       shiftKey,
-      nativeEvent: { isComposing },
+      nativeEvent: { isComposing, keyCode },
       preventDefault,
     });
     expect(onSend).not.toHaveBeenCalled();

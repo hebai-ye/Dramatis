@@ -1,17 +1,18 @@
 import type { Message } from '@dramatis/core';
 
-type Variant = Pick<Message, 'content' | 'intent' | 'intentSource' | 'usage'>;
+type Variant = Pick<Message, 'content' | 'asides' | 'intent' | 'intentSource' | 'usage'>;
 
 // 只保存回复本身，避免把历史版本嵌套到下一个版本里。
 export function changeReply(target: Message, next: Variant | number): Partial<Message> | null {
   const { before = [], after = [] } = target.alternatives ?? {};
-  const { content, intent, intentSource, usage } = target;
-  const versions = [...before, { content, intent, intentSource, usage }, ...after];
+  const { content, asides, intent, intentSource, usage } = target;
+  const versions = [...before, { content, asides, intent, intentSource, usage }, ...after];
   const index = typeof next === 'number' ? next : versions.push(next) - 1;
   const selected = versions[index];
   if (!selected || index === before.length) return null;
   return {
     content: selected.content,
+    asides: selected.asides,
     intent: selected.intent,
     intentSource: selected.intentSource,
     usage: selected.usage,

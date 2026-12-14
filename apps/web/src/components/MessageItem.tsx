@@ -154,9 +154,15 @@ function EditBox({
   onSave: (content: string, latestContent: () => string | null) => void | Promise<void>;
   onCancel: () => void;
 }) {
-  const [draft, setDraft] = useState(message.content);
+  const [draft, setDraft] = useState(() => {
+    let text = message.content;
+    for (const aside of [...(message.asides ?? [])].reverse()) {
+      text = `${text.slice(0, aside.after)}\n心声：${aside.text}${text.slice(aside.after)}`;
+    }
+    return text;
+  });
   const draftRef = useRef(draft);
-  const savedRef = useRef(message.content);
+  const savedRef = useRef(draft);
   const pendingRef = useRef(false);
   const composingRef = useRef(false);
   const nativeComposingRef = useRef(false);
@@ -327,14 +333,8 @@ export const MessageItem = memo(function MessageItem({
           措辞按来源分：他自己写的、导演调用推出来的、还是从推理流里摘的。
         */}
         {message.intent === undefined ? null : (
-          <details className="intent-line" open={showIntent || undefined}>
-            <summary>
-              {message.intentSource === 'reasoning'
-                ? '他当时在想什么（点开看）'
-                : message.intentSource === 'planned'
-                  ? '他这一轮想做什么（点开看）'
-                  : '他自己写的意图（点开看）'}
-            </summary>
+          <details className="intent-line">
+            <summary>{message.intentSource === 'reasoning' ? '旧版模型推理摘录' : '旧版意图记录'}</summary>
             <p>{message.intent}</p>
           </details>
         )}
@@ -407,7 +407,7 @@ export const MessageItem = memo(function MessageItem({
             onCancel={handlers.onCancelEdit}
           />
         ) : (
-          <MessageBody message={message} speakerName={displayName} showSpeaker={false}>
+          <MessageBody showIntent={showIntent} message={message} speakerName={displayName} showSpeaker={false}>
             <RowActions
               id={message.id}
               isLastCharacter={isLastCharacter}

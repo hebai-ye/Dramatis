@@ -67,11 +67,18 @@ export function Composer({
           placeholder={placeholder}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+            // 部分输入法确认候选词时 isComposing 已清空，仍会给出 229。
+            if (
+              event.key !== 'Enter' ||
+              event.shiftKey ||
+              event.nativeEvent.isComposing ||
+              event.nativeEvent.keyCode === 229
+            )
+              return;
             if (coarsePointer) return;
             if (!canSend) return;
             event.preventDefault();
-            if (!disabled && !busy && !bridgeOpen && value.trim() !== '') onSend();
+            onSend();
           }}
         />
 
@@ -100,7 +107,11 @@ export function Composer({
               onClick={onSend}
             >
               <IconSend />
-              {manualMode ? <span>生成提示词</span> : null}
+              {manualMode ? (
+                <span>
+                  <span>生成</span>提示词
+                </span>
+              ) : null}
             </button>
           )}
         </div>

@@ -141,8 +141,8 @@ const MODE_OPTIONS: Array<{
   },
   {
     key: 'intentFirst',
-    label: '意图先行',
-    note: '发言前先花一次便宜调用判断「这一轮谁开口、他想做什么」；关掉可以省一次调用',
+    label: '群聊选人',
+    note: '多人在场时让导演选择谁接话，关闭后按规则选人。单人直接回答。',
     // 老数据里没有 intentFirst 这个字段，缺省视为开
     read: (modes) => modes.intentFirst !== false,
     write: (checked) => ({ intentFirst: checked }),
@@ -769,6 +769,7 @@ function MainChatImpl({
         </BusyContext.Provider>
 
         <StreamingBubble
+          showIntent={showIntent}
           key={conversation.id}
           busy={busy}
           onStop={onStop}
@@ -1063,7 +1064,9 @@ function MainChatImpl({
               onClick={onOpenScene}
             >
               <IconScene />
-              <span className="composer-chip-label">场景{scene === null ? '' : `：${shorten(scene.title, 10)}`}</span>
+              <span className="composer-chip-label">
+                场景<span>{scene === null ? '' : `：${shorten(scene.title, 10)}`}</span>
+              </span>
             </button>
 
             <span className="composer-location">

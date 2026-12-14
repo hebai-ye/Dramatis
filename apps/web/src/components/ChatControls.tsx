@@ -24,13 +24,14 @@ export function ChatControls({ isSide, disabled, panelOpen, onToggleKind, onTogg
         <button
           type="button"
           className="ghost"
+          aria-label="世界管理员"
           aria-pressed={isSide}
           disabled={disabled}
           onClick={() => {
             if (!isSide) onToggleKind();
           }}
         >
-          世界管理员
+          <span className="admin-prefix">世界</span>管理员
         </button>
       </fieldset>
       <button

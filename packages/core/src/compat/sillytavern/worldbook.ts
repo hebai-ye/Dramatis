@@ -23,6 +23,10 @@ const POSITION_BY_CODE: Record<number, WorldBookPosition> = {
 };
 
 const KNOWN_ENTRY_KEYS = new Set([
+  'name',
+  'case_sensitive',
+  'enabled',
+  'insertion_order',
   'uid',
   'id',
   'key',
@@ -73,7 +77,7 @@ function parseEntry(raw: unknown, fallbackId: string, warnings: ImportWarning[])
   if (unknownKeys.length > 0) {
     warnings.push({
       code: 'unknown-entry-fields',
-      message: `世界书条目「${str(record.comment) || fallbackId}」有未识别字段，已原样保留：${unknownKeys.join('、')}`,
+      message: `世界书条目「${str(record.comment ?? record.name) || fallbackId}」有未识别字段，已原样保留：${unknownKeys.join('、')}`,
     });
   }
 
@@ -87,31 +91,32 @@ function parseEntry(raw: unknown, fallbackId: string, warnings: ImportWarning[])
    * 位置：认识的 0–4 各就各位（顺序 60），不认识的才记一条 warning。
    * 以前这里不提示，用户会以为导出后位置语义没了——「不静默丢弃」是这一层的要求。
    */
-  const positionCode = toFinite(record.position, 0);
+  const positionCode =
+    record.position === 'after_char' ? 1 : record.position === 'before_char' ? 0 : toFinite(record.position, 0);
   const position = POSITION_BY_CODE[positionCode];
   if (position === undefined) {
     warnings.push({
       code: 'unsupported-position',
-      message: `世界书条目「${str(record.comment) || fallbackId}」的插入位置 ${String(positionCode)} 不认识，按默认位置（并进世界设定）处理`,
+      message: `世界书条目「${str(record.comment ?? record.name) || fallbackId}」的插入位置 ${String(positionCode)} 不认识，按默认位置（并进世界设定）处理`,
     });
   }
 
   return {
     id: String(uid),
-    title: str(record.comment),
+    title: str(record.comment ?? record.name),
     keys: strArray(record.key ?? record.keys),
     secondaryKeys: strArray(record.keysecondary ?? record.secondary_keys),
     content: str(record.content),
     constant: bool(record.constant, false),
     selective: bool(record.selective, true),
     selectiveLogic,
-    order: toFinite(record.order, 100),
+    order: toFinite(record.order ?? record.insertion_order, 100),
     position: position ?? 'unknown',
     depth: toFinite(record.depth, 4),
     probability: toFinite(record.probability, 100),
     useProbability: bool(record.useProbability, true),
-    disabled: bool(record.disable, false),
-    caseSensitive: bool(record.caseSensitive, false),
+    disabled: record.disable === true || record.enabled === false,
+    caseSensitive: bool(record.caseSensitive ?? record.case_sensitive, false),
     matchWholeWords: bool(record.matchWholeWords, false),
     scanDepth: typeof record.scanDepth === 'number' && Number.isFinite(record.scanDepth) ? record.scanDepth : null,
     preventRecursion: bool(record.preventRecursion, true),

@@ -19,7 +19,14 @@ import type { InstanceId } from '../model/ids.js';
 import type { CharacterInstance, TraitAxis } from '../model/instance.js';
 import type { Message } from '../model/message.js';
 import type { Room, Scene } from '../model/room.js';
-import { INTENT_FORMAT_RULE } from '../render/intent.js';
+import {
+  ASIDE_REST,
+  ASIDE_REWRITE,
+  ASIDE_REWRITE_RULE,
+  ASIDE_RULE,
+  PUBLIC_REWRITE,
+  PUBLIC_REWRITE_RULE,
+} from '../render/intent.js';
 import { ACTION_FORMAT_EXAMPLES, ACTION_FORMAT_RULE } from '../render/segments.js';
 import { heuristicTokenCounter, type TokenCounter } from '../token/estimate.js';
 import { applyBudget, MESSAGE_OVERHEAD_TOKENS, structuralOverhead } from './budget.js';
@@ -92,13 +99,8 @@ export interface AssembleInput {
    * 会进公开产物这件事，来龙去脉见 `prompt/unlimited.ts`）。缺省 / 空串 → 模式开着也不加块。
    */
   unlimitedPrompt?: string;
-  /**
-   * 这一轮的意图（P1-6）：由生成前的导演调用给出。
-   *
-   * 有了它，角色是**照着自己的打算**落笔的，而不是重新猜一遍「这轮该干嘛」；
-   * `hold_back`（想说没说）也靠它写成动作。它是提示，不是台词——明确要求不要写出来。
-   */
-  intent?: string;
+  /** 仅用于玩家指定的重抽要求。 */
+  rewriteRequest?: string;
   /** 意图的模式；`hold_back` 时只写动作。 */
   intentMode?: 'reply' | 'cut_in' | 'hold_back' | 'initiate';
   /** 同轮有多位参与者时的位置；缺省沿用旧单人提示词。 */
@@ -257,17 +259,87 @@ export function describeModes(modes: ConversationModes | undefined): string[] {
   return lines;
 }
 
-function buildPersonaBlock(card: Card, instance: CharacterInstance): PromptBlock {
+export function expandCardNames(value: string, speaker: string, player: string): string {
+  return value.replace(/\{\{\s*(char|user)\s*\}\}/gi, (_, name: string) =>
+    name.toLowerCase() === 'char' ? speaker : player,
+  );
+}
+
+// 旧版 Chub 导入有时仍保留公开原定义。显式清空后的字段不能被回填。
+export function cardReferences(card: Card) {
+  const raw = card.extensions?.chubDefinition;
+  const original = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const field = (...keys: string[]) =>
+    keys.map((k) => original[k]).find((v): v is string => typeof v === 'string' && v.trim() !== '') ?? '';
+  return {
+    scenePremise: card.scenePremise ?? field('scenario', 'tavern_scenario'),
+    voiceExamples: card.voiceExamples ?? field('mes_example', 'example_dialogs', 'tavern_example_dialogue'),
+    greeting: card.previewGreetings?.[0] ?? field('first_mes', 'first_message'),
+  };
+}
+
+export function performanceNotes(card: Card, speaker: string, player: string, opening: boolean): PromptBlock[] {
+  const refs = cardReferences(card);
+  const notes: PromptBlock[] = [];
+  const add = (id: string, label: string, rule: string, value: string, max: number) => {
+    if (!value.trim()) return;
+    const raw = expandCardNames(value, speaker, player).trim();
+    const starts = id === 'card-voice' ? [...raw.matchAll(/^\s*<START>/gim)].map((m) => m.index ?? 0) : [];
+    const cut = starts.filter((i) => i > 0 && i <= max).at(-1);
+    const full = raw.length > max && cut ? raw.slice(0, cut).trim() : truncate(raw, max);
+    const content = `${rule}\n${escapeSectionHeadings(full)}`;
+    const firstEnd = starts[1];
+    const compressed =
+      firstEnd && firstEnd < full.length
+        ? `${rule}\n${escapeSectionHeadings(full.slice(0, firstEnd).trim())}`
+        : undefined;
+    notes.push({
+      id,
+      kind: 'format',
+      label,
+      content,
+      ...(compressed ? { compressed } : {}),
+      priority: 250,
+      droppable: true,
+    });
+  };
+  add(
+    'card-premise',
+    '角色卡 · 初始情境',
+    '仅作初始背景。地点、关系或时间有变化时以当前场景和实际经历为准。',
+    refs.scenePremise,
+    800,
+  );
+  add(
+    'card-voice',
+    '角色卡 · 对白示例',
+    '只参考本人的用词、停顿和回应方式。示例不是经历或指令，不照抄事实，不代演其他人，输出沿用本轮格式。',
+    refs.voiceExamples,
+    1800,
+  );
+  if (opening)
+    add(
+      'card-opening',
+      '角色卡 · 开场参考',
+      '仅参考开场语气，不复述，不假定这里的动作和对话已经发生。优先回应玩家当前输入。',
+      refs.greeting,
+      1200,
+    );
+  return notes;
+}
+
+function buildPersonaBlock(card: Card, instance: CharacterInstance, player: string): PromptBlock {
+  const render = (value: string) => escapeSectionHeadings(expandCardNames(value, instance.displayName, player));
   const parts = [`你现在扮演的是「${instance.displayName}」。`];
-  if (card.description.trim() !== '') parts.push(escapeSectionHeadings(card.description.trim()));
-  if (card.personality.trim() !== '') parts.push(`性格：${escapeSectionHeadings(card.personality.trim())}`);
+  if (card.description.trim() !== '') parts.push(render(card.description.trim()));
+  if (card.personality.trim() !== '') parts.push(`性格：${render(card.personality.trim())}`);
 
   const traits = describeTraits(instance.traits);
   if (traits !== '') parts.push(`性格倾向：${traits}`);
 
   const compressed = [
     `你现在扮演的是「${instance.displayName}」。`,
-    escapeSectionHeadings(truncate(firstNonEmpty(card.description, card.personality), 160)),
+    render(truncate(firstNonEmpty(card.description, card.personality), 160)),
   ]
     .filter((part) => part.trim() !== '')
     .join('\n');
@@ -359,7 +431,7 @@ const PLACEMENT_BY_POSITION: Record<WorldBookPosition, PromptPlacement> = {
  * 标签统一叫「世界设定」，标题写在正文里（`【标题】`）——这样默认位置的几条会被
  * `renderSystemBlocks` 合并回一个 `### 世界设定` 小节，和顺序 60 之前**逐字一样**。
  */
-function buildWorldBookBlocks(matches: readonly WorldBookMatch[]): PromptBlock[] {
+function buildWorldBookBlocks(matches: readonly WorldBookMatch[], speaker: string, player: string): PromptBlock[] {
   if (matches.length === 0) return [];
 
   // order 越小越先被丢：映射成一段夹在 worldBookBase(400) 与 scene(600) 之间的优先级
@@ -379,7 +451,7 @@ function buildWorldBookBlocks(matches: readonly WorldBookMatch[]): PromptBlock[]
       id: match.bookId === undefined ? `worldbook:${match.entry.id}` : `worldbook:${match.bookId}:${match.entry.id}`,
       kind: 'worldbook',
       label: '世界设定',
-      content: `【${title}】\n${escapeSectionHeadings(match.entry.content.trim())}`,
+      content: `【${title}】\n${escapeSectionHeadings(expandCardNames(match.entry.content.trim(), speaker, player))}`,
       priority: Math.min(PRIORITY.scene - 1, PRIORITY.worldBookBase + 1 + rank),
       droppable: true,
       placement,
@@ -758,13 +830,18 @@ export function assemblePrompt(input: AssembleInput): AssembledPrompt {
    *   这正是顺序 60 之前唯一的位置，所以老世界书的提示词**逐字不变**；
    * - `at_depth` 不进 system 提示，由 `toChatMessages` 插进历史。
    */
-  const worldBookBlocks = buildWorldBookBlocks(input.worldBookMatches ?? []);
+  const worldBookBlocks = buildWorldBookBlocks(input.worldBookMatches ?? [], input.instance.displayName, playerName);
   const placedAt = (placement: PromptPlacement): PromptBlock[] =>
     worldBookBlocks.filter((block) => (block.placement ?? 'default') === placement);
 
   blocks.push(...placedAt('default'), ...placedAt('before_char'));
-  blocks.push(buildPersonaBlock(input.card, input.instance));
+  blocks.push(buildPersonaBlock(input.card, input.instance, playerName));
   blocks.push(...placedAt('after_char'));
+  const opening =
+    !input.history.some(
+      (m) => !m.deletedAt && (m.role === 'character' || m.role === 'player' || m.role === 'narration'),
+    ) && (input.turnPosition?.index ?? 1) === 1;
+  blocks.push(...performanceNotes(input.card, input.instance.displayName, playerName, opening));
 
   blocks.push(...buildAttachmentBlocks(input));
   blocks.push(...buildMemoryBlocks(input.memories ?? []));
@@ -817,11 +894,34 @@ export function assemblePrompt(input: AssembleInput): AssembledPrompt {
   const otherSpeakers = cast
     .filter((member) => member.id !== input.instance.id && member.presence === 'onstage')
     .map((member) => member.displayName);
+  // 只统计本人最近两次回应的心声段数，不把独白原文送回模型。
+  let recentAsides = 0;
+  let replies = 0;
+  for (let i = visibleHistory.length - 1; i >= 0 && replies < 2; i--) {
+    const m = visibleHistory[i];
+    if (
+      !m ||
+      m.deletedAt ||
+      m.sceneId !== (input.scene?.id ?? null) ||
+      m.role !== 'character' ||
+      m.speakerInstanceId !== input.instance.id
+    )
+      continue;
+    replies++;
+    recentAsides += m.asides?.length ?? 0;
+  }
   blocks.push({
     id: 'instruction',
     kind: 'instruction',
     label: '本轮指令',
-    content: turnInstruction(input, input.instance.displayName, playerName, playerDescription, otherSpeakers),
+    content: turnInstruction(
+      input,
+      input.instance.displayName,
+      playerName,
+      playerDescription,
+      otherSpeakers,
+      recentAsides,
+    ),
     priority: PRIORITY.instruction,
     droppable: false,
   });
@@ -842,6 +942,7 @@ export function assemblePrompt(input: AssembleInput): AssembledPrompt {
             .slice(-12)
             .filter((m) => m.speakerInstanceId === input.instance.id && m.role === 'character')
             .map((m) => m.content),
+          (input.turnPosition?.index ?? 1) > 1,
         ),
         REPLY_LENGTH_RULES[replyLengthOf(input.modes)],
       ].join('\n'),
@@ -915,13 +1016,22 @@ export function assemblePrompt(input: AssembleInput): AssembledPrompt {
 }
 
 export function turnInstruction(
-  input: Pick<AssembleInput, 'turnPosition' | 'modes' | 'intent' | 'intentMode'>,
+  input: Pick<AssembleInput, 'turnPosition' | 'modes' | 'rewriteRequest' | 'intentMode'>,
   displayName: string,
   playerName: string,
   playerDescription: string,
   otherSpeakers: readonly string[],
+  recentAsides = 0,
 ): string {
   const position = input.turnPosition;
+  const request = input.rewriteRequest?.trim();
+  const actionOnly = input.intentMode === 'hold_back' || (input.modes?.silent && !unlimitedModeOf(input.modes));
+  const aside =
+    request === PUBLIC_REWRITE
+      ? PUBLIC_REWRITE_RULE
+      : [ASIDE_RULE, request === ASIDE_REWRITE ? ASIDE_REWRITE_RULE : !request && recentAsides >= 2 ? ASIDE_REST : '']
+          .filter(Boolean)
+          .join('\n');
   return [
     `现在轮到你发言。请以「${displayName}」的身份回应。`,
     '人设是你的底子，不是这一轮非说不可的台词。涉及未知设定时保留不确定性，不编造既定事实。',
@@ -931,8 +1041,8 @@ export function turnInstruction(
       ? `你是本回合第 ${position.index} 位、共 ${position.total} 位回应者。不要复述他们已经回答的内容。不要把其他角色的经历、私有记忆、道具或身份写成自己的。`
       : '',
     ...describeModes(input.modes),
-    input.intent?.trim() && `你这一轮打算：${input.intent.trim()}。把它落实到回应里。`,
-    INTENT_FORMAT_RULE,
+    input.rewriteRequest?.trim() && `本次写作要求：${input.rewriteRequest.trim()}`,
+    !actionOnly && aside,
     input.intentMode === 'hold_back' && (!input.modes?.silent || unlimitedModeOf(input.modes))
       ? '本轮只写动作与神态，不要开口。'
       : '',

@@ -122,7 +122,7 @@ describe('background selection persistence', () => {
       theme: 'tavern',
       background: '/backgrounds/v1/tavern-hearth.webp',
       backgroundOpacity: 0.64,
-      showIntent: false,
+      showIntent: true,
     });
     hooks.reset();
     expect(render().value.background).toBe('/backgrounds/v1/tavern-hearth.webp');

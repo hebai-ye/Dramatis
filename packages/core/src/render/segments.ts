@@ -395,3 +395,35 @@ export const ACTION_FORMAT_EXAMPLES = [
   '# 把杯子放到窗边。',
   '我只看见他出了门。',
 ].join('\n');
+
+/** 内心段留给阅读层，模型历史、记忆和世界书只消费公开正文。 */
+export function splitAsides(raw: string) {
+  const asides: { after: number; text: string }[] = [];
+  let content = '';
+  for (const line of raw.split(/\r?\n/u)) {
+    const match = /^\s*心声[：:]\s*(.*)$/u.exec(line);
+    if (match) {
+      const text = match[1]?.trim();
+      if (text && content.trim()) asides.push({ after: content.trimEnd().length, text });
+    } else {
+      content += (content ? '\n' : '') + line;
+    }
+  }
+  return { content, asides };
+}
+
+export function renderWithAsides(
+  content: string,
+  asides: readonly { after: number; text: string }[] | undefined,
+  options: RenderOptions = {},
+) {
+  const result: (MessageSegment | { kind: 'aside'; text: string })[] = [];
+  let start = 0;
+  for (const { after, text } of asides ?? []) {
+    if (after < start || after > content.length) continue;
+    result.push(...renderMessageContent(content.slice(start, after), options), { kind: 'aside', text });
+    start = after;
+  }
+  result.push(...renderMessageContent(content.slice(start), options));
+  return result;
+}

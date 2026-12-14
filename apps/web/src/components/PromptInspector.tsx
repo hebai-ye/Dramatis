@@ -13,6 +13,8 @@ const STAGE_LABELS: Record<string, string> = {
   'drop-history': '丢弃了最旧的历史',
   'drop-memory': '丢弃了低分记忆',
   'compress-relationship': '压缩了关系描述',
+  'compress-card-voice': '对白示例缩减至首组',
+  'drop-card-reference': '为近期对话腾出空间，省略角色卡参考',
   'compress-persona': '压缩了人设描述',
   'drop-lowest-priority': '兜底丢弃（预算严重不足）',
 };

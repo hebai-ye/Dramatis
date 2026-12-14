@@ -14,13 +14,17 @@ export const PERSONA_RESTRAINT_RULE = '人设要挑场合。同一个习惯或�
 
 /** 主对话和临时试演共用。只看当前角色可见的对话，不追加一次模型调用。 */
 export const RHYTHM_VARIANTS = {
+  followUp:
+    '先看刚才谁对谁说了什么。若问题已有人回答，或点名问的是别人，只补充自己亲历的差异或当下反应。没有新信息时，一个动作就够了。',
+  correction: '对方在纠正理解。按更正后的意思接话，已被否定的猜测不要继续当作事实。',
+  action: '对方只写了动作。回应你能察觉的变化，别把动作读成台词，也别替对方断定动机。',
   brief: '对方只作简短回应，结合上文判断是在应声还是告别。能简短回应就收住，别强开新话题。',
   boundary: '对方已划出界限，尊重停顿或转题，别换个说法继续追问。',
   question: '先回应问题本身。若不愿答，可按性格回避或拒绝，别复述问题。',
   repeatedQuestion: '你已连续两次以问句结尾。这次优先给出自己的反应或决定，避免继续盘问。',
 };
 
-export function dialogueRhythm(input: string, previous: readonly string[]): string {
+export function dialogueRhythm(input: string, previous: readonly string[], followUp = false): string {
   const turn = input
     .trim()
     .replace(/[「」“”]/gu, '')
@@ -29,15 +33,20 @@ export function dialogueRhythm(input: string, previous: readonly string[]): stri
     '接住对方刚表达的具体意思，用自己的措辞回应。顾及彼此熟悉程度和你手头的事，允许不同意、犹豫或改变主意。关系变化要有经过。',
     '说到对方能接话的地方就停，给彼此留出反应的时间。',
   ];
+  if (followUp) rules.push(RHYTHM_VARIANTS.followUp);
   if (/^(?:嗯+|哦+|好(?:的|吧)?|行|知道了|没事|谢谢|晚安|再见|噢+|唉|[.…]+|ok|thanks)[，,。.!！…~～ ]*$/iu.test(turn)) {
     rules.push(RHYTHM_VARIANTS.brief);
   } else if (
-    /(?:^|[，。！,\s])(?:我(?:现在|暂时|今天)?|咱们|我们)?(?:不想说|不想聊|别问了|不要再问|不方便说|换个话题|让我静静|先不谈)/u.test(
+    /(?:^|[，。！,\s])(?:我(?:现在|暂时|今天)?|咱们|我们)?(?:不想说|不想聊|别再问|别问了|到此为止|别提了|不要再问|不方便说|换个话题|让我静静|先不谈)/u.test(
       turn,
     )
   ) {
     rules.push(RHYTHM_VARIANTS.boundary);
-  } else if (/[？?]$/u.test(turn)) {
+  } else if (/^(?:你误会了|我说的是|我指的是|我没这么说|不是[，,]我(?:是说|说的是))/u.test(turn)) {
+    rules.push(RHYTHM_VARIANTS.correction);
+  } else if (/^#.+/u.test(turn) && turn.split('\n').every((line) => !line.trim() || line.trim().startsWith('#'))) {
+    rules.push(RHYTHM_VARIANTS.action);
+  } else if (!followUp && /[？?]$/u.test(turn)) {
     rules.push(RHYTHM_VARIANTS.question);
   }
   if (previous.length >= 2 && previous.slice(-2).every((s) => /[？?][」”"’）)\s]*$/u.test(s.trim()))) {

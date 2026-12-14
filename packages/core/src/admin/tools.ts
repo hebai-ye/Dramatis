@@ -104,6 +104,11 @@ export const ADMIN_TOOLS: readonly ToolDefinition[] = [
             type: 'string',
             description: `身份、当下处境、自己的目标与关系起点；${String(CARD_DESCRIPTION_MAX_SENTENCES)} 句话以内，越短主对话越聚焦`,
           },
+          scenePremise: { type: 'string', description: '最初相遇的处境和约束，不预定后续发展' },
+          voiceExamples: {
+            type: 'string',
+            description: '两组短对白，用 {{user}} 和 {{char}} 标明双方，表现不同处境的口吻',
+          },
           personality: {
             type: 'string',
             description: `性格、说话节奏及压力下的具体反应；2～${String(CARD_PERSONALITY_MAX_SENTENCES)} 句话以内`,
@@ -364,6 +369,8 @@ function parseCardDraft(args: Record<string, unknown>, context: AdminToolContext
     nickname: pick('nickname', base?.nickname ?? ''),
     description,
     personality: pick('personality', base?.personality ?? ''),
+    ...(mentioned(args, 'scenePremise') ? { scenePremise: longText(args.scenePremise) } : {}),
+    ...(mentioned(args, 'voiceExamples') ? { voiceExamples: longText(args.voiceExamples) } : {}),
     tags,
   };
 
@@ -590,7 +597,16 @@ function parseSceneDraft(args: Record<string, unknown>): AdminToolParseResult {
  * 回填给它，让它改掉；列在这里反而会让它以为这些字段仍然有效。
  */
 const KNOWN_ARGS: Record<AdminToolName, readonly string[]> = {
-  upsert_character_card: ['name', 'cardId', 'description', 'nickname', 'personality', 'tags'],
+  upsert_character_card: [
+    'name',
+    'cardId',
+    'description',
+    'nickname',
+    'personality',
+    'scenePremise',
+    'voiceExamples',
+    'tags',
+  ],
   upsert_world_book: ['name', 'bookId', 'entries', 'deleteEntryIds'],
   upsert_persona: ['name', 'description', 'personaId'],
   delete_persona: ['personaId', 'confirmName'],

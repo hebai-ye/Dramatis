@@ -32,7 +32,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   theme: 'tavern',
   background: '',
   backgroundOpacity: 0.85,
-  showIntent: false,
+  showIntent: true,
 };
 
 export const THEME_LABELS: Record<ThemeName, { label: string; hint: string; swatch: [string, string] }> = {
@@ -60,7 +60,7 @@ function read(): Appearance {
           ? parsed.backgroundOpacity
           : DEFAULT_APPEARANCE.backgroundOpacity,
       ...(parsed.novel === true ? { novel: true } : {}),
-      showIntent: parsed.showIntent === true,
+      showIntent: parsed.showIntent !== false,
     };
   } catch {
     // 隐私模式或坏数据：退回默认，别让外观问题把应用拦在门外

@@ -26,6 +26,24 @@ export function selectHistoryFor(history: readonly Message[], instanceId: Instan
   return history.filter((message) => isVisibleTo(message, instanceId));
 }
 
+// 玩家输入已单独提供。后发角色还应记得这一轮真正听见的前序回应。
+export function recallQueryText(
+  history: readonly Message[],
+  observer: InstanceId,
+  turnId: string,
+  input: string,
+): string {
+  const recent: string[] = [];
+  for (let i = history.length - 1; i >= 0 && recent.length < 6; i--) {
+    const line = history[i];
+    if (!line || line.deletedAt || !isVisibleTo(line, observer)) continue;
+    if (line.role === 'system' || line.role === 'admin') continue;
+    if (line.turnId === turnId && line.role !== 'character') continue;
+    recent.push(line.content);
+  }
+  return [input, ...recent.reverse()].join('\n');
+}
+
 export interface HistoryPartition {
   /** 逐条带进提示词的原文（保持时间顺序）。 */
   kept: Message[];

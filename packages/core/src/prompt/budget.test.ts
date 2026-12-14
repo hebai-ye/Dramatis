@@ -120,3 +120,23 @@ describe('applyBudget', () => {
     expect(() => applyBudget([system, history(0, 10)], { maxTokens: 0, counter })).not.toThrow();
   });
 });
+
+it('预算吃紧时先缩到首组对白再牺牲最近八条原文', () => {
+  const result = applyBudget(
+    [
+      {
+        id: 'card-voice',
+        kind: 'format',
+        label: '示例',
+        content: '第一组第二组',
+        compressed: '第一组',
+        priority: 250,
+        droppable: true,
+      },
+      ...Array.from({ length: 8 }, (_, i) => history(i, 10)),
+    ],
+    { maxTokens: 83, counter },
+  );
+  expect(result.report.compressed).toContain('card-voice');
+  expect(result.report.dropped).toHaveLength(0);
+});

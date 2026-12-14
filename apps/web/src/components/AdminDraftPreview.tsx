@@ -6,6 +6,8 @@ const LABELS: Record<string, string> = {
   nickname: '自称',
   description: '设定',
   personality: '性格',
+  scenePremise: '初始情境',
+  voiceExamples: '对白示例',
   tags: '标签',
   entries: '词条',
   title: '标题',

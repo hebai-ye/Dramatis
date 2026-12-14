@@ -20,6 +20,7 @@ import {
   type Scene,
   type SignatureOwner,
   selectSceneMembers,
+  splitAsides,
 } from '@dramatis/core';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BookMounts } from './components/BookMounts';
@@ -1165,7 +1166,15 @@ export function App() {
     [],
   );
   const handleEditMessage = useCallback(async (id: MessageId, content: string) => {
-    await sessionRef.current.updateMessage(id, { content });
+    const session = sessionRef.current;
+    const target = session.messages.find((message) => message.id === id);
+    if (target?.role !== 'character') {
+      await session.updateMessage(id, { content });
+      return;
+    }
+    const parsed = splitAsides(content);
+    if (!parsed.content.trim()) throw new Error('请保留至少一句台词或一个动作。');
+    await session.updateMessage(id, parsed);
   }, []);
   const handleDeleteId = useCallback((id: MessageId) => void deleteMessageRef.current(id), []);
   const handleOpenScene = useCallback(() => {

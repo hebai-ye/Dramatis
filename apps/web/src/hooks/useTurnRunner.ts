@@ -26,10 +26,12 @@ import {
   matchWorldBookEntries,
   needsWebBridge,
   type PromptMemory,
+  PUBLIC_REWRITE,
   parseIntentPlan,
   type RecalledForPrompt,
   type Room,
   recallForPrompt,
+  recallQueryText,
   renderPromptForWeb,
   runTurn,
   type Scene,
@@ -37,6 +39,7 @@ import {
   selectHistoryFor,
   selectTurnSpeakers,
   speakerLimitOf,
+  splitAsides,
   turnsSinceLastSpoke,
   type WorldBook,
 } from '@dramatis/core';
@@ -73,14 +76,6 @@ function toPromptMemory(recalled: RecalledForPrompt): PromptMemory {
     ...(event.perception !== '' ? { perception: event.perception } : {}),
     ...(event.timeline.worldTime !== '' ? { worldTime: event.timeline.worldTime } : {}),
   };
-}
-
-/** 取第一句当「盘算」，太长就截断——它是给用户的提示，不是存档。 */
-function firstSentence(text: string): string {
-  const flat = text.trim().replace(/\s*\n\s*/g, ' ');
-  const match = /^[^。！？.!?\n]{4,80}/.exec(flat);
-  const sentence = (match?.[0] ?? flat.slice(0, 60)).trim();
-  return sentence.length <= 60 ? sentence : `${sentence.slice(0, 60)}…`;
 }
 
 /** 把任意抛出物收成一句能给用户看的话（重抽的分布回滚要用，顺序 97）。 */
@@ -207,8 +202,8 @@ export function useTurnRunner({
       mentionText?: string;
       showStream: boolean;
       signal: AbortSignal;
-      /** 导演调用给出的这一轮打算（P1-6）；没有就退回让模型自己判断。 */
-      intent?: { intent: string; mode: IntentMode } | null;
+      mode?: IntentMode;
+      rewriteRequest?: string;
       turnPosition?: { index: number; total: number };
     }): Promise<{
       text: string;
@@ -249,7 +244,7 @@ export function useTurnRunner({
       const limit = replyTokenLimit(generationRound(options.history, options.turnId));
       let accumulated = '';
       let usage: MessageUsage | null = null;
-      // 推理流也算「模型自己的盘算」：它不肯按格式写意图时，这是唯一真实的计划来源
+      // 服务商的推理流只用于本轮状态展示，不作为角色心声。
       let reasoning = '';
       let assembled: AssembledPrompt | null = null;
       const mentionText = options.mentionText ?? options.playerInput;
@@ -282,9 +277,8 @@ export function useTurnRunner({
           historyPolicy: historyPolicyOf(conversation?.modes),
           mention: { text: mentionText, askingPast: asksAboutPast(mentionText) },
           ...(options.turnPosition === undefined ? {} : { turnPosition: options.turnPosition }),
-          ...(options.intent === undefined || options.intent === null
-            ? {}
-            : { intent: options.intent.intent, intentMode: options.intent.mode }),
+          ...(options.mode ? { intentMode: options.mode } : {}),
+          ...(options.rewriteRequest ? { rewriteRequest: options.rewriteRequest } : {}),
           budget: { maxTokens: profile.maxTokens, reserveForReply: replyReserve(profile, limit) },
         },
         provider,
@@ -308,7 +302,10 @@ export function useTurnRunner({
             break;
           case 'text':
             accumulated += event.text;
-            if (options.showStream) setStreamState('main', { text: accumulated });
+            if (options.showStream)
+              setStreamState('main', {
+                text: options.rewriteRequest === PUBLIC_REWRITE ? splitAsides(accumulated).content : accumulated,
+              });
             break;
           case 'done':
             accumulated = event.text;
@@ -316,7 +313,12 @@ export function useTurnRunner({
             break;
         }
       }
-      return { text: accumulated, usage, reasoning, prompt: assembled };
+      return {
+        text: options.rewriteRequest === PUBLIC_REWRITE ? splitAsides(accumulated).content : accumulated,
+        usage,
+        reasoning,
+        prompt: assembled,
+      };
     },
     [
       conversation,
@@ -359,7 +361,7 @@ export function useTurnRunner({
   /**
    * 生成前的导演调用（P1-6）。返回 null 表示这一轮不用它。
    *
-   * 走后台/便宜模型配置；用户在对话模式里关掉「意图先行」时直接跳过。
+   * 走后台/便宜模型配置；用户在对话模式里关掉「群聊选人」时直接跳过。
    */
   const runIntentPlan = useCallback(
     async (input: {
@@ -367,7 +369,6 @@ export function useTurnRunner({
       history: Message[];
       scene: Scene;
       cast: CharacterInstance[];
-      lastIntentByInstance: ReadonlyMap<InstanceId, string>;
       maxSpeakers: 1 | 2 | 3;
       playerActionOnly: boolean;
       actionsOnly: boolean;
@@ -375,7 +376,7 @@ export function useTurnRunner({
       /** 用户在规划阶段点「停止」也要能打断这一次调用（审计 C17）。 */
       signal?: AbortSignal;
     }): Promise<IntentPlanEntry[] | null> => {
-      if (!isIntentFirst(conversation?.modes)) return null;
+      if (input.cast.length < 2 || !isIntentFirst(conversation?.modes)) return null;
       // 熔断：已达本局上限就不再问「谁开口、想做什么」，退回纯规则调度
       if (burned) return null;
       const config =
@@ -416,7 +417,6 @@ export function useTurnRunner({
               playerName: conversation?.playerName ?? world?.playerName ?? '玩家',
               playerInput: input.text,
               recentMessages: input.history.slice(-8),
-              lastIntentByInstance: input.lastIntentByInstance,
               playerActionOnly: input.playerActionOnly,
               actionsOnly: input.actionsOnly,
               maxSpeakers: input.maxSpeakers,
@@ -497,6 +497,7 @@ export function useTurnRunner({
       history: readonly Message[];
       scene: Scene;
       now: string;
+      turnId: string;
       excludeTurn?: string;
     }) => {
       /*
@@ -520,7 +521,7 @@ export function useTurnRunner({
         recallPool,
         {
           observerId: input.speaker.id,
-          text: [input.text, ...input.history.slice(-6).map((message) => message.content)].join('\n'),
+          text: recallQueryText(input.history, input.speaker.id, input.turnId, input.text),
           participantIds: input.scene.cast,
           location: input.scene.location,
           now: input.now,
@@ -548,6 +549,7 @@ export function useTurnRunner({
       const recalled = recallFor({
         speaker,
         text: pendingTurn.playerText,
+        turnId: pendingTurn.turnId,
         history,
         scene,
         now,
@@ -562,14 +564,8 @@ export function useTurnRunner({
         memories: recalled.map(toPromptMemory),
         showStream: false,
         signal: new AbortController().signal,
-        intent: pendingTurn.speakerPlans?.[pendingTurn.nextIndex]
-          ? {
-              intent: pendingTurn.speakerPlans[pendingTurn.nextIndex]?.intent ?? '',
-              mode: pendingTurn.speakerPlans[pendingTurn.nextIndex]?.mode ?? 'reply',
-            }
-          : pendingTurn.actionsOnly === true
-            ? { intent: '', mode: 'hold_back' }
-            : null,
+        mode:
+          pendingTurn.speakerPlans?.[pendingTurn.nextIndex]?.mode ?? (pendingTurn.actionsOnly ? 'hold_back' : 'reply'),
         turnPosition: { index: pendingTurn.nextIndex + 1, total: pendingTurn.speakerIds.length },
       });
       if (!generated.prompt) throw new Error('下一位角色的网页版提示词装配失败');
@@ -720,23 +716,11 @@ export function useTurnRunner({
         const since = turnsSinceLastSpoke(spokeHistory, turnId);
         const previousSpeakerId = lastVoice(sceneHistory);
 
-        // 每个角色上一轮自己声明的意图（P1-6）：说自己「只是在看」的人，这一轮让一让
-        const lastIntentByInstance = new Map<InstanceId, string>();
-        for (const message of sceneHistory) {
-          if (message.role !== 'character' || message.speakerInstanceId === null) continue;
-          if (!message.intent) {
-            lastIntentByInstance.delete(message.speakerInstanceId);
-            continue;
-          }
-          lastIntentByInstance.set(message.speakerInstanceId, message.intent);
-        }
-
         const schedule = scheduleSpeakers({
           playerInput: text,
           candidates: instances.map((instance) => ({
             instance,
             turnsSinceSpoke: since.get(instance.id) ?? null,
-            lastIntent: lastIntentByInstance.get(instance.id) ?? null,
           })),
           // 名单以当前场景为准：presence 是「他在这个世界的状态」，
           // 而多条对话并存时，onstage 的角色未必在这条线的这场戏里
@@ -749,9 +733,7 @@ export function useTurnRunner({
         /**
          * 生成前的导演调用（P1-6）。
          *
-         * 规则调度器读不懂「这句话其实是在刺秦娘」，这一调用能；它给出的意图还会
-         * 写进生成提示词，让角色照着自己的打算落笔。用便宜模型（后台配置）跑，
-         * 并且**只是建议**：名字不在名单里就退回规则调度，绝不让看不见的人上台。
+         * 多人时由导演推荐人选和发言方式；回复内容由角色自行生成。
          * 用户可以在「对话模式」里关掉它，省下这一次调用。
          */
         const plan = await runIntentPlan({
@@ -759,7 +741,6 @@ export function useTurnRunner({
           history: sceneHistory,
           scene,
           cast: eligibleCast,
-          lastIntentByInstance,
           maxSpeakers,
           playerActionOnly,
           actionsOnly,
@@ -790,7 +771,8 @@ export function useTurnRunner({
 
           // 只召回这个人自己的视角条目
           const now = new Date().toISOString();
-          const recalled = recallFor({ speaker, text, history, scene, now });
+          const speakerHistory = first && !observing ? history : continuedHistory;
+          const recalled = recallFor({ speaker, text, history: speakerHistory, turnId, scene, now });
 
           // 换人开流：交接标记也要清掉，否则这位角色的流会被当成上一位的交接直接收掉
           setStreamState('main', {
@@ -802,23 +784,18 @@ export function useTurnRunner({
             phase: 'writing',
             handoffId: null,
           });
-          const plannedIntent =
-            selected.intent === null && selected.mode !== 'hold_back'
-              ? null
-              : { intent: selected.intent ?? '', mode: selected.mode };
-          const hasPlannedIntent = selected.intent !== null && selected.intent.trim() !== '';
           const generation = await runGeneration({
             turnId,
             speaker,
             card: speakerCard,
-            history: first && !observing ? history : continuedHistory,
+            history: speakerHistory,
             playerInput: first && !observing ? text : '',
             // 第二名角色发言时 playerInput 为空，但「提到了什么」仍按玩家这一句判
             mentionText: text,
             memories: recalled.map(toPromptMemory),
             showStream: true,
             signal: controller.signal,
-            intent: plannedIntent,
+            mode: selected.mode,
             turnPosition: { index: index + 1, total: selection.speakers.length },
           });
           if (controller.signal.aborted) throw new Error('在角色生成时停止');
@@ -874,7 +851,7 @@ export function useTurnRunner({
                 playerText: text,
                 speakerIds: selection.speakers.map((item) => item.instance.id),
                 nextIndex: 0,
-                speakerPlans: selection.speakers.map((item) => ({ intent: item.intent, mode: item.mode })),
+                speakerPlans: selection.speakers.map((item) => ({ intent: null, mode: item.mode })),
                 actionsOnly,
               },
             };
@@ -909,12 +886,6 @@ export function useTurnRunner({
             ...created,
             // 用量挂在消息上：刷新之后仍然能看见这一轮花了多少
             ...(generation.usage === null ? {} : { usage: generation.usage }),
-            // 导演调用给出的意图挂在消息上：用户能看到「他这一轮想做什么」
-            ...(hasPlannedIntent ? { intent: selected.intent ?? '', intentSource: 'planned' as const } : {}),
-            // 没按格式声明意图时，用它自己的推理首句当盘算（有推理流的模型才有）
-            ...(!hasPlannedIntent && created.intent === undefined && generation.reasoning.trim() !== ''
-              ? { intent: firstSentence(generation.reasoning), intentSource: 'reasoning' as const }
-              : {}),
           };
           await session.appendMessages([line]);
           characterCount += 1;
@@ -948,7 +919,7 @@ export function useTurnRunner({
           setWarnings([
             {
               code: 'budget',
-              message: `${budgetReason ?? '已达本局上限'}——这一轮只生成回复，不做意图判断与后台记录。可在运行时的「用量」页调整上限。`,
+              message: `${budgetReason ?? '已达本局上限'}——这一轮只生成回复，不做群聊选人与后台记录。可在运行时的「用量」页调整上限。`,
             },
           ]);
           return outcome;
@@ -1144,24 +1115,17 @@ export function useTurnRunner({
         if (switching) {
           patch = changeReply(target, option);
         } else {
-          /*
-           * 重抽与发送用同一份召回与意图（审计 B7）：以前这里不传 memories / intent /
-           * mentionText，召回退化为空，重抽出来的角色「失忆」，也不再照原来的打算落笔。
-           * 意图默认复用原消息里导演给出的那一条（不再多花一次调用重新判断）。
-           */
+          // 只沿用公开历史与记忆，不复用旧回复的心理活动。
           const now = new Date().toISOString();
           const recalled = recallFor({
             speaker,
             text: playerMessage.content,
-            history: earlierHistory,
+            history: historyForTurn,
+            turnId: target.turnId,
             scene,
             now,
             excludeTurn: target.turnId,
           });
-          const originalIntent =
-            target.intentSource === 'planned' && target.intent !== undefined && target.intent.trim() !== ''
-              ? { intent: target.intent, mode: 'reply' as const }
-              : null;
           const generation = await runGeneration({
             turnId: target.turnId,
             speaker,
@@ -1181,14 +1145,7 @@ export function useTurnRunner({
             memories: recalled.map(toPromptMemory),
             showStream: true,
             signal: controller.signal,
-            intent: option?.trim()
-              ? {
-                  intent: [originalIntent?.intent, `本次写作要求：${option.trim().slice(0, 300)}`]
-                    .filter(Boolean)
-                    .join('。'),
-                  mode: 'reply',
-                }
-              : originalIntent,
+            ...(option?.trim() ? { rewriteRequest: option.trim().slice(0, 300) } : {}),
           });
           if (recalled.length > 0) {
             void session.markRecalled(
@@ -1231,9 +1188,9 @@ export function useTurnRunner({
           patch = changeReply(target, {
             content: replacement.content,
             ...(generation.usage === null ? {} : { usage: generation.usage }),
-            ...(originalIntent === null
-              ? { intent: replacement.intent, intentSource: replacement.intentSource }
-              : { intent: originalIntent.intent, intentSource: 'planned' as const }),
+            asides: replacement.asides,
+            intent: replacement.intent,
+            intentSource: replacement.intentSource,
           });
         }
         if (!patch) return;
@@ -1335,6 +1292,7 @@ export function useTurnRunner({
             speakerInstanceId: speaker.id,
             speakerName: speaker.displayName,
             // 转移的是对白；旧发言人的意图不能参与新发言人的下一轮分配。
+            asides: undefined,
             intent: undefined,
             intentSource: undefined,
             ...(target.alternatives
@@ -1342,10 +1300,16 @@ export function useTurnRunner({
                   alternatives: {
                     before: target.alternatives.before.map((v) => ({
                       ...v,
+                      asides: undefined,
                       intent: undefined,
                       intentSource: undefined,
                     })),
-                    after: target.alternatives.after.map((v) => ({ ...v, intent: undefined, intentSource: undefined })),
+                    after: target.alternatives.after.map((v) => ({
+                      ...v,
+                      asides: undefined,
+                      intent: undefined,
+                      intentSource: undefined,
+                    })),
                   },
                 }
               : {}),

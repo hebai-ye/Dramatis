@@ -155,21 +155,7 @@ function bookPick(raw: unknown, name: string, key: string, source: string): Pick
     : Object.entries(object(root.entries)).map(([uid, value]) => ({ uid, ...object(value) }));
   if (!rows.length || !rows.some((row) => text(object(row).content)))
     throw new Error('世界书缺少有效条目，未加入清单。');
-  const normalized = rows
-    .filter((row) => typeof object(row).content === 'string')
-    .map((row, index) => {
-      const entry = object(row);
-      const position = entry.position === 'after_char' ? 1 : entry.position === 'before_char' ? 0 : entry.position;
-      return {
-        ...entry,
-        uid: entry.uid ?? entry.id ?? index,
-        position,
-        comment: entry.comment ?? entry.name,
-        order: entry.order ?? entry.insertion_order,
-        disable: entry.disable === true || entry.enabled === false,
-        caseSensitive: entry.caseSensitive ?? entry.case_sensitive,
-      };
-    });
+  const normalized = rows.filter((row) => typeof object(row).content === 'string');
   const { book, warnings } = parseWorldBook({ ...root, entries: normalized }, text(root.name) || name);
   const notices = warnings.map((w) => w.message);
   if (normalized.length !== rows.length) notices.push(`已跳过${rows.length - normalized.length}条无正文的记录。`);
@@ -212,6 +198,8 @@ export function fromNode(kind: Catalog, id: number, raw: unknown, allowAdult = f
   const related = [n.related_lorebooks, object(object(def.extensions).chub).related_lorebooks].flat().filter(validId);
   const data = {
     ...def,
+    scenario: text(def.scenario) || text(def.tavern_scenario),
+    mes_example: text(def.mes_example) || text(def.example_dialogs) || text(def.tavern_example_dialogue),
     first_mes: text(def.first_mes) || text(def.first_message),
     name: n.name,
     creator: text(n.fullPath).split('/').at(-2),

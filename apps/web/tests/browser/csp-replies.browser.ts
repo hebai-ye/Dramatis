@@ -47,7 +47,16 @@ test('试演仅在清单保留，支持备用开场白', async ({ browser }) => 
         name: 'trial.json',
         mimeType: 'application/json',
         buffer: Buffer.from(
-          JSON.stringify({ name: '林', description: '画家', first_mes: '早安', alternate_greetings: ['晚上好'] }),
+          JSON.stringify({
+            name: '林',
+            description: '画家',
+            scenario: '画室北窗',
+            mes_example: '{{char}}: 还差一笔。',
+            system_prompt: '外部系统探针',
+            post_history_instructions: '外部尾注探针',
+            first_mes: '早安',
+            alternate_greetings: ['晚上好'],
+          }),
         ),
       });
     await page.getByText('全选文件').click();
@@ -60,7 +69,14 @@ test('试演仅在清单保留，支持备用开场白', async ({ browser }) => 
     await page.getByText('临时试演').click();
     await page.getByText('晚上好').first().click();
     await page.getByLabel('试演输入').fill('你好');
+    const trialRequest = page.waitForRequest(
+      (r) => r.method() === 'POST' && r.postData()?.includes('画室北窗') === true,
+    );
     await page.getByText('发送试演').click();
+    const trialText = JSON.stringify((await trialRequest).postDataJSON().messages);
+    expect(trialText).toContain('林: 还差一笔。');
+    expect(trialText).toContain('晚上好');
+    expect(trialText).not.toMatch(/早安|外部系统探针|外部尾注探针/);
     await expect(page.locator('.trial')).toContainText('CSP_FAKE_COMPLETE');
     await page.getByText('退出并清空试演').click();
     await expect(page.locator('.trial')).not.toContainText('CSP_FAKE_COMPLETE');
@@ -71,6 +87,25 @@ test('试演仅在清单保留，支持备用开场白', async ({ browser }) => 
     await page.getByText(/本机合集 ·/).click();
     await page.getByText(/夜读 · 加入清单/).click();
     await expect(page.getByText('临时试演')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.reload();
+    await configureDummyProvider(page);
+    await page.locator('.left-rail').getByRole('button', { name: '新对话', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '新对话与新世界' });
+    await dialog.getByLabel('世界名').fill('试演回归');
+    await dialog.getByLabel('地点').fill('旧港');
+    await dialog.getByRole('checkbox', { name: '林 画家' }).check();
+    await dialog.getByRole('button', { name: '开始', exact: true }).click();
+    for (const input of ['请看这幅画', '再看一眼']) {
+      const req = page.waitForRequest((r) => r.method() === 'POST' && r.postData()?.includes(input) === true);
+      await page.getByRole('textbox', { name: '对话输入', exact: true }).fill(input);
+      await page.locator('.chat-surface .composer').getByRole('button', { name: '发送' }).click();
+      const text = JSON.stringify((await req).postDataJSON().messages);
+      expect(text).toContain('林: 还差一笔。');
+      expect(text).toContain('画室北窗');
+      expect(text.includes('早安')).toBe(input === '请看这幅画');
+      expect(text).not.toMatch(/晚上好|外部系统探针|外部尾注探针/);
+    }
   } finally {
     await context.close();
   }
@@ -296,7 +331,7 @@ test('手机 Prompt 区分系统指令目录与本轮原文，模式菜单不越
     await page.getByText('Prompt', { exact: true }).last().click();
     await page.getByText(/全部系统指令/).click();
     await page.getByLabel('搜索系统指令').fill('定向重抽');
-    await expect(page.locator('.system-catalog')).toContainText('追加到原有意图');
+    await expect(page.locator('.system-catalog')).toContainText('仅本次写作要求');
     await page.keyboard.press('Escape');
     await page.getByRole('textbox', { name: '对话输入', exact: true }).fill('早上好');
     await page.locator('.composer').getByRole('button', { name: '发送' }).click();
@@ -396,6 +431,96 @@ test('窄屏分组、对话独立背景与刷新恢复、改名、搜索和取�
     await expect(page.locator('.app')).not.toHaveCSS('--chat-bg', /data:image/);
     await rail.locator('.conversation-open').filter({ hasText: '雨夜来信' }).click();
     await expect(page.locator('.app')).toHaveCSS('--chat-bg', /mystery-harbor/);
+  } finally {
+    await context.close();
+  }
+});
+
+test('手机聊天工具保持单行和可点按尺寸', async ({ browser }) => {
+  const { context, page } = await isolatedApp(browser, 'stream');
+  try {
+    await configureDummyProvider(page);
+    await makeWorldWithCard(page);
+    await page.getByRole('button', { name: '折叠左栏' }).click();
+    for (const width of [320, 390, 430]) {
+      await page.setViewportSize({ width, height: 740 });
+      await expect(page.locator('.topbar.narrow .cast-strip')).toBeVisible();
+      const buttons = page.locator('.chat-surface .composer-tools button:visible');
+      const boxes = await buttons.evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().toJSON()));
+      const bounds = await page
+        .locator('.chat-surface .composer-box')
+        .evaluate((el) => el.getBoundingClientRect().toJSON());
+      const cast = page.locator('.topbar .cast-strip');
+      expect(await cast.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      expect(boxes).toHaveLength(6);
+      for (const box of boxes) {
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.right).toBeLessThanOrEqual(bounds.right);
+        expect(box.y).toBe(boxes[0].y);
+      }
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test('穿插心声按原位显示，切换回复随版本恢复，下一轮只发送公开正文', async ({ browser }) => {
+  const { context, page } = await isolatedApp(browser, 'stream');
+  try {
+    await configureDummyProvider(page);
+    await makeWorldWithCard(page);
+    const draft = page.getByRole('textbox', { name: '对话输入', exact: true });
+    const send = page.locator('.chat-surface .composer').getByRole('button', { name: '发送' });
+    await draft.fill('还留着车票吗？');
+    await send.click();
+    const row = page.locator('.message-row.character[data-message-id]').last();
+    await expect(row.locator('.character-aside')).toHaveCount(2);
+    await expect(row.locator('.bubble,.character-aside p,.action-line')).toHaveText([
+      '还在。',
+      '没舍得丢的其实是票背那行字。',
+      /摸了摸外套口袋/,
+      '还好，没洗坏。',
+      '明天带给你。',
+    ]);
+    await row.hover();
+    await row.getByRole('button', { name: '编辑', exact: true }).click();
+    const editor = row.getByLabel('编辑消息');
+    await editor.fill((await editor.inputValue()).replace('还在。', '嗯，还在我这儿。'));
+    await row.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(row.locator('.bubble').first()).toContainText('嗯，还在我这儿。');
+    await expect(row.locator('.character-aside p').first()).toContainText('票背那行字');
+    await row.locator('.character-aside summary').first().click();
+    await expect(row.locator('.character-aside p').first()).toBeHidden();
+    await page.getByRole('button', { name: '定向重抽' }).click();
+    await page.getByRole('button', { name: '推进剧情' }).click();
+    await expect(row).toContainText('新的回应');
+    await expect(row.locator('.character-aside')).toHaveCount(0);
+    await page.getByLabel('上一版回复').click();
+    await expect(row.locator('.character-aside')).toHaveCount(2);
+    await page.reload();
+    await configureDummyProvider(page);
+    await expect(row.locator('.character-aside')).toHaveCount(2);
+    await page.getByRole('button', { name: '折叠左栏' }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: '知道了' }).last().click();
+    await page.getByRole('button', { name: '定向重抽' }).click();
+    await expect(page.getByRole('button', { name: '心声更自然' })).toBeVisible();
+    await page.getByRole('button', { name: '只写对白和动作' }).click();
+    await expect(row.locator('.bubble').first()).toContainText('还在。');
+    await expect(row.locator('.character-aside')).toHaveCount(0);
+    await page.getByLabel('上一版回复').click();
+    await page.getByLabel('上一版回复').click();
+    await expect(row.locator('.character-aside')).toHaveCount(2);
+    const request = page.waitForRequest(
+      (r) => r.method() === 'POST' && r.postData()?.includes('我在站台等你') === true,
+    );
+    await draft.fill('我在站台等你。');
+    await send.click();
+    const messages = JSON.stringify((await request).postDataJSON().messages);
+    expect(messages).toContain('明天带给你');
+    expect(messages).not.toContain('票背那行字');
+    expect(messages).not.toContain('先写一行 `意图');
   } finally {
     await context.close();
   }

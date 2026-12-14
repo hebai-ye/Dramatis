@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { instanceId, messageId, newId, roomId, sceneId } from '../model/ids.js';
 import type { Message } from '../model/message.js';
 import type { Scene } from '../model/room.js';
-import { expandHistoryOnMention, partitionHistory, selectHistoryFor } from './history.js';
+import { expandHistoryOnMention, partitionHistory, recallQueryText, selectHistoryFor } from './history.js';
 
 const ROOM = roomId('room-1');
 const ME = instanceId('me');
@@ -158,4 +158,15 @@ describe('expandHistoryOnMention（顺序 58：提到才取回）', () => {
   it('上限可调', () => {
     expect(expandHistoryOnMention(collapsed, '铜钥匙呢？', 1).map((message) => message.localSeq)).toEqual([32]);
   });
+});
+
+it('长对话先按听众筛选再取六句，同轮只带一次玩家输入与已听见的回复', () => {
+  const history = lines(scene(), 402, 1);
+  const hidden = history
+    .slice(-10, -2)
+    .map((m) => ({ ...m, audience: [instanceId('other')], speakerInstanceId: null, content: '未听到的约定' }));
+  const visible = history.slice(0, -10);
+  const turn = history.slice(-2);
+  const text = recallQueryText([...visible, ...hidden, ...turn], ME, 'turn-200', '你记得吗？');
+  expect(text.split('\n')).toEqual(['你记得吗？', ...visible.slice(-5).map((m) => m.content), '第 402 句']);
 });

@@ -1,4 +1,4 @@
-import { type Message, renderMessageContent } from '@dramatis/core';
+import { type Message, renderWithAsides } from '@dramatis/core';
 import { memo, type ReactNode } from 'react';
 
 interface Props {
@@ -7,6 +7,7 @@ interface Props {
   speakerName: string;
   /** 只有多角色同场时需要每段都标名字，单独说话时标一次就够。 */
   showSpeaker: boolean;
+  showIntent?: boolean;
   /**
    * 挂在气泡**下面**（不是里面）的操作按钮（重抽 / 编辑 / 删除）。
    *
@@ -48,23 +49,33 @@ export function Avatar({ name, size = 34, avatar }: { name: string; size?: numbe
  * - 一段话里掺杂动作时切分成多段：对白 → 动作 → 对白
  * - 长对话拆成多个短气泡，显出真人感
  *
- * 切分规则住在内核（`renderMessageContent`），这里只负责把它画出来。
+ * 切分规则住在内核（`renderWithAsides`），这里只负责把它画出来。
  */
-function MessageBodyImpl({ message, speakerName, showSpeaker, children }: Props) {
+export function AsideLine({ text, expanded }: { text: string; expanded: boolean }) {
+  return (
+    <details className="character-aside" open={expanded}>
+      <summary>心声</summary>
+      <p>{text}</p>
+    </details>
+  );
+}
+function MessageBodyImpl({ message, speakerName, showSpeaker, showIntent = true, children }: Props) {
   if (message.role === 'narration' || message.role === 'system') {
     return <p className="narration-line">{message.content}</p>;
   }
 
   // 角色的动作用名字做主语（「我把手收了回来」→「陈九把手收了回来」）：
   // 界面上的动作是给玩家看的第三方叙述，不是角色在念旁白。玩家的动作保持第一人称
-  const segments = renderMessageContent(message.content, {
+  const segments = renderWithAsides(message.content, message.asides, {
     speakerName,
     thirdPersonActions: message.role === 'character',
   });
   return (
     <>
       {segments.map((segment, index) =>
-        segment.kind === 'action' ? (
+        segment.kind === 'aside' ? (
+          <AsideLine key={`aside-${String(index)}`} text={segment.text} expanded={showIntent} />
+        ) : segment.kind === 'action' ? (
           <p className="action-line" key={`action-${String(index)}`}>
             {segment.text}
           </p>

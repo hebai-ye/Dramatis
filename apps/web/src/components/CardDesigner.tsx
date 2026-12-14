@@ -1,4 +1,4 @@
-import { type Card, type CardId, createBlankCard } from '@dramatis/core';
+import { type Card, type CardId, cardReferences, createBlankCard } from '@dramatis/core';
 import { useEffect, useRef, useState } from 'react';
 import { useLibraryEditor } from '../lib/library-editor';
 import { avatarOf, PORTRAITS, portraitOf } from '../lib/portraits';
@@ -306,11 +306,43 @@ export function CardDesigner({
             />
           </label>
 
-          {/*
-            顺序 90：场景设定、开场白、备选开场白、对话示例、系统提示与后置指令都被删了
-            （用户裁定「彻底删除已有数据」）。下面这些是卡上还剩的元信息——它们不再藏在
-            「展开高级字段」后面：能被编辑的字段本来就都该看得见。
-          */}
+          <details>
+            <summary>初始情境与对白示例</summary>
+            <p className="hint">对白只供模仿说话方式。对话中发生的变化优先于初始设定。上下文不足时先省略这些参考。</p>
+            <label>
+              初始情境
+              <textarea
+                rows={3}
+                disabled={writeDisabled}
+                value={cardReferences(draft).scenePremise}
+                onChange={(event) => patch({ scenePremise: event.target.value })}
+                onBlur={commit}
+              />
+            </label>
+            <label>
+              对白示例
+              <textarea
+                rows={6}
+                disabled={writeDisabled}
+                value={cardReferences(draft).voiceExamples}
+                placeholder={'{{user}}: 还生气吗？\n{{char}}: ……给你留了饭。自己热。'}
+                onChange={(event) => patch({ voiceExamples: event.target.value })}
+                onBlur={commit}
+              />
+            </label>
+            <label>
+              正式对话首轮开场参考
+              <textarea
+                rows={3}
+                disabled={writeDisabled}
+                value={cardReferences(draft).greeting}
+                onChange={(event) =>
+                  patch({ previewGreetings: [event.target.value, ...(draft.previewGreetings?.slice(1) ?? [])] })
+                }
+                onBlur={commit}
+              />
+            </label>
+          </details>
           <div className="grid-2">
             <label>
               作者

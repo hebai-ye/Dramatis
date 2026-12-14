@@ -3,6 +3,7 @@ import { instanceId, newId, nowIso, roomId, sceneId } from '../model/ids.js';
 import type { CharacterInstance, Presence } from '../model/instance.js';
 import { neutralTraits } from '../model/instance.js';
 import type { Scene } from '../model/room.js';
+import { createCharacterMessage } from '../session/turn.js';
 import { buildIntentPlanMessages, parseIntentPlan, pickPlannedSpeaker, pickPlannedSpeakers } from './intent-plan.js';
 
 function actor(name: string, presence: Presence = 'onstage'): CharacterInstance {
@@ -40,6 +41,30 @@ const scene: Scene = {
 };
 
 describe('buildIntentPlanMessages', () => {
+  it('共享导演只看共同经历，历史同名角色用当前槽位区分', () => {
+    const a = actor('阿宁');
+    const b = actor('阿宁');
+    const line = createCharacterMessage({
+      roomId: scene.roomId,
+      sceneId: scene.id,
+      turnId: 't',
+      speakerInstanceId: b.id,
+      speakerName: b.displayName,
+      content: '今天下雨',
+      audience: [a.id, b.id],
+    });
+    const built = buildIntentPlanMessages({
+      scene,
+      cast: [a, b],
+      playerName: '旅人',
+      playerInput: '后来呢？',
+      playerActionOnly: false,
+      actionsOnly: false,
+      recentMessages: [line, { ...line, content: '钥匙藏在井底', audience: [b.id] }],
+    });
+    expect(built[1]?.content).toContain('C2｜阿宁：今天下雨');
+    expect(built[1]?.content).not.toContain('钥匙藏在井底');
+  });
   it('把在场名单与玩家刚说的话交给导演调用，并声明最多几人开口', () => {
     const built = buildIntentPlanMessages({
       scene,
@@ -146,7 +171,7 @@ describe('多人导演计划', () => {
     expect(picked.rejectedEntries).toBe(3);
   });
 
-  it('提示词给出动作条件、上一条意图、两人上限且不允许空数组', () => {
+  it('导演不复用旧意图，保留动作条件和人数上限', () => {
     const a = actor('秦娘');
     a.affect.arousal = 0.45;
     const built = buildIntentPlanMessages({
@@ -161,7 +186,8 @@ describe('多人导演计划', () => {
       maxSpeakers: 2,
     });
     const body = built.map((message) => message.content).join('\n');
-    expect(body).toContain('C1｜秦娘｜上一条意图：等待回答');
+    expect(body).toContain('C1｜秦娘');
+    expect(body).not.toContain('等待回答');
     expect(body).not.toContain('激动程度');
     expect(body).toContain('本轮最多参与人数：2');
     expect(body).toContain('本轮回复形式：只许动作');

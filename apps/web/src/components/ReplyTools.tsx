@@ -1,4 +1,4 @@
-import type { Message } from '@dramatis/core';
+import { ASIDE_REWRITE, type Message, PUBLIC_REWRITE } from '@dramatis/core';
 import { useEffect, useRef, useState } from 'react';
 import { useBusy } from '../lib/busy-context';
 
@@ -73,11 +73,13 @@ export function ReplyTools({
           </button>
         </header>
         <p>只影响这次生成，原回复会保留。</p>
-        {['更符合人设', '更主动一些', '更自然一些', '增加动作描写', '推进剧情'].map((v) => (
-          <button type="button" disabled={busy} key={v} onClick={() => generate(v)}>
-            {v}
-          </button>
-        ))}
+        {['更符合人设', '更主动一些', '更自然一些', '增加动作描写', '推进剧情', ASIDE_REWRITE, PUBLIC_REWRITE].map(
+          (v) => (
+            <button type="button" disabled={busy} key={v} onClick={() => generate(v)}>
+              {v}
+            </button>
+          ),
+        )}
         <form
           onSubmit={(e) => {
             e.preventDefault();

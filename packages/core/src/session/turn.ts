@@ -11,7 +11,7 @@ import type { Message, MessageUsage } from '../model/message.js';
 import { type AssembledPrompt, type AssembleInput, assemblePrompt } from '../prompt/assemble.js';
 import type { ModelParams, ModelProvider } from '../provider/openai-compatible.js';
 import { splitIntent } from '../render/intent.js';
-import { normalizeActionBreaks, stripLeadingMarkers } from '../render/segments.js';
+import { normalizeActionBreaks, splitAsides, stripLeadingMarkers } from '../render/segments.js';
 
 /**
  * 角色消息落库前的清洗。
@@ -20,14 +20,14 @@ import { normalizeActionBreaks, stripLeadingMarkers } from '../render/segments.j
  * 更多（真实长跑里从 1 个长到 5 个）。只在显示层剥掉只能解决观感，**历史里仍然留着**，
  * 于是下一轮继续学。真正该在这一步清掉：存储里没有标记，提示词里自然也没有。
  */
-function sanitizeCharacterContent(content: string, speakerName: string): { content: string; intent: string | null } {
+function sanitizeCharacterContent(content: string, speakerName: string) {
   const withoutMarkers = stripLeadingMarkers(content);
   const name = speakerName.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const withoutSelfPrefix =
     name === '' ? withoutMarkers : withoutMarkers.replace(new RegExp(`^\\s*${name}\\s*[:：]\\s*`), '');
   // 意图单独收走：留在正文里会进历史，被后续回合学成正文的一部分
   const { intent, body } = splitIntent(withoutSelfPrefix);
-  return { content: normalizeActionBreaks(body), intent };
+  return { ...splitAsides(normalizeActionBreaks(body)), intent };
 }
 
 export type TurnEvent =
@@ -138,6 +138,7 @@ export function createCharacterMessage(input: {
     speakerName: input.speakerName,
     audience: input.audience ?? [input.speakerInstanceId],
     content: sanitized.content,
+    ...(sanitized.asides.length ? { asides: sanitized.asides } : {}),
     ...(sanitized.intent === null ? {} : { intent: sanitized.intent, intentSource: 'declared' as const }),
     createdAt: now,
     updatedAt: now,

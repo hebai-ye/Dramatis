@@ -45,7 +45,11 @@ export function BookMounts({
           dialog.current?.showModal();
         }}
       >
-        世界书 · {books.active.length}
+        世界书
+        <span className="mount-count">
+          <span> · </span>
+          {books.active.length}
+        </span>
       </button>
       <dialog
         className="book-mounts"

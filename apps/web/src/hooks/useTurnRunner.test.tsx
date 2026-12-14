@@ -412,7 +412,7 @@ describe('一轮多人自动生成', () => {
     expect(prompt).toContain('陈九');
   });
 
-  it('网页版第二人保留导演的 hold_back 意图与纯动作提示词', async () => {
+  it('网页版第二人仅保留纯动作模式，不注入导演的预设意图', async () => {
     runtime.manual = true;
     runtime.plan =
       '{"speakers":[{"key":"C1","name":"秦娘","intent":"先回答","mode":"reply"},{"key":"C2","name":"陈九","intent":"欲言又止","mode":"hold_back"}]}';
@@ -420,7 +420,7 @@ describe('一轮多人自动生成', () => {
     await api.handleSend('你们觉得呢？');
     const pendingTurn = (bridges.at(-1) as { pendingTurn: import('../components/WebBridgePanel').PendingBridgeTurn })
       .pendingTurn;
-    expect(pendingTurn.speakerPlans?.[1]).toEqual({ intent: '欲言又止', mode: 'hold_back' });
+    expect(pendingTurn.speakerPlans?.[1]).toEqual({ intent: null, mode: 'hold_back' });
     const prompt = await api.prepareBridgeReply({
       pendingTurn: { ...pendingTurn, nextIndex: 1 },
       history: [
@@ -444,7 +444,7 @@ describe('一轮多人自动生成', () => {
       ],
     });
     expect(runtime.intentModes).toEqual(['reply', 'hold_back']);
-    expect(prompt).toContain('欲言又止');
+    expect(prompt).not.toContain('欲言又止');
     expect(prompt).toContain('模式：hold_back');
   });
 

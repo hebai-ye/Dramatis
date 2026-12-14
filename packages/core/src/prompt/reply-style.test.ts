@@ -13,3 +13,10 @@ it('明确拒绝时不追问，不把引用的角色话语注入规则', () => {
   expect(result).not.toContain('吃什么');
   expect(dialogueRhythm('明天吧', ['吃什么？', '好。'])).not.toContain('连续两次');
 });
+
+it('后发者不抢答，但仍须尊重玩家的边界', () => {
+  expect(dialogueRhythm('别再问了。', [], true)).toContain('已划出界限');
+  expect(dialogueRhythm('你误会了，我说的是周五。', [])).toContain('更正后的意思');
+  expect(dialogueRhythm('#放下杯子\n#转过身', [])).toContain('只写了动作');
+  expect(dialogueRhythm('#放下杯子\n几点了？', [])).toContain('先回应问题本身');
+});

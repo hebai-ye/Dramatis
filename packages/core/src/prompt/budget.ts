@@ -96,6 +96,24 @@ export function applyBudget(blocks: PromptBlock[], options: BudgetOptions): Budg
   const alive = (): PromptBlock[] => current.filter((block) => !removed.has(block));
   const over = (): boolean => total > maxTokens;
 
+  // 保住最近八条原文。旧历史本来就会被裁剪，不能因为对话长就永远丢掉声线。
+  if (over() && current.some((b) => b.id === 'card-voice' || b.id === 'card-premise' || b.id === 'card-opening')) {
+    const older = current.filter((b) => b.kind === 'history' && b.droppable).slice(0, -8);
+    const removable = older.reduce((sum, b) => sum + (contentTokens.get(b) ?? 0) + overheadOf(b), 0);
+    for (const id of ['card-opening', 'card-voice', 'card-premise']) {
+      if (total - removable <= maxTokens) break;
+      const note = current.find((b) => b.id === id && b.droppable);
+      if (note) {
+        if (id === 'card-voice' && note.compressed) {
+          compress(note, 'compress-card-voice');
+          if (total - removable <= maxTokens) break;
+        }
+        record('drop-card-reference');
+        drop(note, 'drop-card-reference');
+      }
+    }
+  }
+
   // 第 1 级：丢弃最旧的工作记忆原文
   if (over()) {
     const history = alive()

@@ -54,7 +54,7 @@ export interface AdminArtifact {
   createdAt: string;
 }
 
-export type ReplyVariant = Pick<Message, 'content' | 'intent' | 'intentSource' | 'usage'>;
+export type ReplyVariant = Pick<Message, 'content' | 'asides' | 'intent' | 'intentSource' | 'usage'>;
 
 export interface Message {
   favoriteReplies?: string[];
@@ -109,6 +109,8 @@ export interface Message {
    * 留在正文里就会进历史，被下一轮学成正文的一部分。
    */
   intent?: string;
+  /** 仅供阅读的角色内心独白，位置为公开正文中前一段的结束偏移。 */
+  asides?: { after: number; text: string }[];
   /**
    * 意图是从哪来的。
    *

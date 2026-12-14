@@ -109,6 +109,8 @@ export type BudgetStage =
   | 'drop-history'
   | 'drop-memory'
   | 'compress-relationship'
+  | 'compress-card-voice'
+  | 'drop-card-reference'
   | 'compress-persona'
   | 'compress-system'
   | 'drop-lowest-priority';

@@ -7,6 +7,7 @@ import { type ExtractedMemory, MemoryExtractionError, type RawObservation } from
 
 export const EXTRACTION_SYSTEM_PROMPT = [
   '你是一个叙事记录员。阅读刚发生的一段对话，然后只输出一个 JSON 对象。',
+  '区分亲见事实、转述和猜测。未经证实的说法保留来源，不能直接写成事实。承诺记录谁答应了什么；后来改期、取消、澄清或兑现时，写清发生的变化和当前状态。亲疏变化只记录可观察的依据。',
   '不要写解释，不要写代码块标记，除了那个 JSON 对象什么都不要输出。',
 ].join('\n');
 

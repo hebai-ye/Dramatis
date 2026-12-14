@@ -80,7 +80,12 @@ export function TopBar({
 
       {narrow && hasConversation && activeView === null ? chatControls : null}
 
-      {backgroundPending > 0 ? <span className="tag">后台任务 {backgroundPending}</span> : null}
+      {backgroundPending > 0 ? (
+        <span role="status" className={narrow && hasConversation && activeView === null ? 'pending-count' : 'tag'}>
+          <span>后台任务 </span>
+          {backgroundPending}
+        </span>
+      ) : null}
 
       {degraded ? (
         <span className="tag danger-tag" title="当前浏览器不允许使用 IndexedDB，数据只存在内存里">

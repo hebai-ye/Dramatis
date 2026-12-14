@@ -64,6 +64,18 @@ describe('本轮多人发言选择', () => {
     expect(result.speakers[0]?.source).toBe('addressed');
   });
 
+  it('限定作答对象时不让导演安排其他人抢答', () => {
+    const a = actor('小满');
+    const b = actor('陈九');
+    const plan = [{ name: '陈九', intent: '想插话', mode: 'cut_in' as const }];
+    for (const text of ['我只问小满，你见到陈九了吗？', '只请 @小满 回答。', '只问小满，@陈九 别抢答。']) {
+      const result = select({ text, cast: [a, b], plan });
+      expect(result.speakers.map((s) => s.instance.id)).toEqual([a.id]);
+    }
+    expect(directAddressees('小满、 陈九，都来说说。', [a, b])).toEqual([a.id, b.id]);
+    expect(directAddressees('我只想听小满的故事。', [a, b])).toEqual([]);
+  });
+
   it('多个直接称呼超过设置上限时拒绝，不能默默少选一个', () => {
     const a = actor('小满');
     const b = actor('陈九');

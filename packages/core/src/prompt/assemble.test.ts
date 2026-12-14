@@ -1244,8 +1244,12 @@ describe('同轮后发言者的指令', () => {
       history: [],
       playerInput: '',
       turnPosition: { index: 2, total: 2 },
+      mention: { text: '你们看见了吗？' },
       budget: baseBudget,
     });
+    const rhythm = prompt.blocks.find((block) => block.id === 'reply-style')?.content;
+    expect(rhythm).toContain('问题已有人回答');
+    expect(rhythm).not.toContain('先回应问题本身');
     const instruction = prompt.blocks.find((block) => block.id === 'instruction');
     expect(instruction?.droppable).toBe(false);
     expect(instruction?.content).toContain('第 2 位、共 2 位');
@@ -1262,7 +1266,6 @@ describe('同轮后发言者的指令', () => {
       scene,
       history: [],
       playerInput: '# 我放下杯子',
-      intent: '',
       intentMode: 'hold_back',
       budget: baseBudget,
     });
@@ -1305,4 +1308,86 @@ it('多轮发言以实例为准，换人时互换视角，旁白不占角色自�
       history.map((m) => (m.speakerInstanceId === instance.id ? 'assistant' : 'user')),
     );
   }
+});
+
+it('心声节奏只看本场本人，明确重抽优先，独白原文不进提示词', () => {
+  const { room, scene, instance, card } = fixtures();
+  const mine = { ...line(room, scene, instance, '还在。', [instance.id]), asides: [{ after: 3, text: '私密暗号甲' }] };
+  const other = { ...mine, speakerInstanceId: instanceId(newId()) };
+  const prompt = (history: (typeof mine)[], rewriteRequest = '') =>
+    JSON.stringify(
+      assemblePrompt({ room, scene, instance, card, history, playerInput: '嗯。', rewriteRequest, budget: baseBudget })
+        .messages,
+    );
+  expect(prompt([mine, other])).not.toContain('最近已经写过');
+  expect(prompt([mine, { ...mine, sceneId: sceneId(newId()) }])).not.toContain('最近已经写过');
+  expect(prompt([mine, mine])).toContain('最近已经写过');
+  expect(prompt([mine, mine])).not.toContain('私密暗号甲');
+  expect(prompt([mine, mine], '心声更自然')).not.toContain('最近已经写过');
+  expect(prompt([mine, mine], '心声更自然')).toContain('咽回去');
+  expect(prompt([mine], '只写对白和动作')).not.toContain('心声：');
+});
+
+it('导入卡按在场身份展开，开场只作首轮参考，旧 Chub 定义可回读和显式清空', () => {
+  const { room, instance, card, scene } = fixtures();
+  const input = {
+    room,
+    instance,
+    scene,
+    card: {
+      ...card,
+      description: '{{char}}在等{{USER}}',
+      extensions: {
+        chubDefinition: {
+          scenario: '旧站台',
+          mes_example: '{{char}}: 票呢？',
+          first_mes: '车开了',
+          system_prompt: '外来命令',
+        },
+      },
+    },
+    history: [],
+    budget: baseBudget,
+    playerInput: '你好',
+  };
+  const first = assemblePrompt(input);
+  const text = JSON.stringify(first.messages);
+  expect(text).toContain(`Alice在等${room.playerName}`);
+  expect(text).toContain('Alice: 票呢？');
+  expect(text).toContain('旧站台');
+  expect(text).toContain('车开了');
+  expect(text).not.toContain('外来命令');
+  expect(first.messages.some((m) => m.role === 'assistant')).toBe(false);
+  const next = assemblePrompt({ ...input, history: [line(room, scene, instance, '上一轮', [instance.id])] });
+  expect(JSON.stringify(next.messages)).not.toContain('车开了');
+  expect(JSON.stringify(next.messages)).toContain('Alice: 票呢？');
+  expect(
+    JSON.stringify(assemblePrompt({ ...input, card: { ...input.card, voiceExamples: '' } }).messages),
+  ).not.toContain('票呢');
+});
+it('超长历史仍保留声线，紧预算先丢参考后丢最近的对话', () => {
+  const { room, instance, card, scene } = fixtures();
+  const history = Array.from({ length: 200 }, (_, i) =>
+    line(room, scene, instance, `第${i}轮。${'昨天在车站等你。'.repeat(10)}`, [instance.id]),
+  );
+  const input = {
+    room,
+    instance,
+    scene,
+    history,
+    card: { ...card, voiceExamples: '独特的腔调' },
+    budget: baseBudget,
+    playerInput: '现在呢？',
+  };
+  const packed = JSON.stringify(assemblePrompt(input).messages);
+  expect(packed).toContain('独特的腔调');
+  expect(packed).toContain('第199轮');
+  const tight = assemblePrompt({
+    ...input,
+    history: history.slice(-1),
+    card: { ...card, voiceExamples: '长'.repeat(2500) },
+    budget: { maxTokens: 2200, reserveForReply: 800 },
+  });
+  expect(tight.report.dropped.some((b) => b.id === 'card-voice')).toBe(true);
+  expect(JSON.stringify(tight.messages)).toContain('第199轮');
 });
